@@ -86,3 +86,16 @@ export async function think({ userMessage, history = [], memories = [], settings
   const r = await callChain(settings.chain, messages, settings.maxTokens, settings.temperature);
   return { reply: r.text, model: r.model, provider: r.provider, usage: r.usage, linkIndex: r.linkIndex };
 }
+
+// ---- Stub exports for backward compatibility (safe no-ops until wired) ----
+export function recordMemory() { /* stub: memory saving moved to learningEngine */ }
+export function loadBrainContext() { return []; /* stub: context built in buildSystemPrompt */ }
+export function detectSettingsCommand() { return null; /* stub: moved to settingsEngine */ }
+export function detectSettingChange() { return null; /* stub: moved to settingsEngine */ }
+export function detectActionCommand() { return null; /* stub: moved to taskExecutor */ }
+export function localSimpleResponse() { return null; /* stub: moved to toolEngine */ }
+export function localAsyncSimpleResponse() { return null; /* stub: moved to toolEngine */ }
+export function localLLMResponse() { return null; /* stub: moved to think() */ }
+export function needsInternetSearch() { return false; /* stub: moved to limitationDetector */ }
+export function detectBusinessIntent() { return null; /* stub: moved to biEngine */ }
+export function handleBusinessQuery() { return null; /* stub: moved to biEngine */ }
