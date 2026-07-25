@@ -40,6 +40,13 @@ export async function orRequest(messages) {
   const key = readKey();
   if (!key) return '⚠️ No OpenRouter key yet. Open Settings → paste your key → Save → ask again.';
   const model = readModel();
+  // Defensive: OpenRouter requires "messages" to be an array of {role, content}.
+  // If a caller passes a raw string (or anything else), normalize it here.
+  if (typeof messages === 'string') {
+    messages = [{ role: 'user', content: messages }];
+  } else if (!Array.isArray(messages) || messages.length === 0) {
+    return '⚠️ Internal error: orRequest() needs a non-empty messages array.';
+  }
   const ctrl = new AbortController();
   const cap = setTimeout(() => ctrl.abort(), 12000);
   try {
@@ -93,7 +100,7 @@ export async function think({ userMessage, history = [], memories = [] } = {}) {
 
 // ---- Live connection test for the Settings green light ----
 export async function pingConnection() {
-  const r = await orRequest('Reply with exactly one word: PONG');
+  const r = await orRequest([{ role: 'user', content: 'Reply with exactly one word: PONG' }]);
   const ok = typeof r === 'string' && r.trim().length > 0 && !r.startsWith('⚠️');
   return { ok, model: readModel(), detail: r };
 }
