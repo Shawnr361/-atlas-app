@@ -2,12 +2,12 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Mic, MicOff, Send, Volume2, Square, X } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
 import { useCreatorMode } from '@/lib/CreatorModeContext';
 import { detectCreatorAccess } from '@/lib/creatorAccess';
 import { ATLAS_SOUL } from '@/lib/atlasSoul';
 import { useVoiceRecognition } from '@/hooks/useVoiceRecognition';
 import ReactMarkdown from 'react-markdown';
+import { think } from '@/lib/atlasBrain';
 
 export default function VoiceChat() {
   const [messages, setMessages] = useState([]);
@@ -56,21 +56,26 @@ export default function VoiceChat() {
     setIsProcessing(true);
 
     try {
-      const conversationContext = messages
-        .slice(-6)
-        .map((m) => `${m.role === 'user' ? 'User' : 'ATLAS'}: ${m.content}`)
-        .join('\n');
+      const history = messages.slice(-6).map((m) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.content
+      }));
 
-      const response = await base44.integrations.Core.InvokeLLM({
-        prompt: `${ATLAS_SOUL}
+      // IMPORTANT: Replace 'YOUR_OPENROUTER_KEY_HERE' with your actual OpenRouter key, 
+      // or ensure it is saved in localStorage under 'atlas_openrouter_key'
+      const myKey = localStorage.getItem('atlas_openrouter_key') || 'YOUR_OPENROUTER_KEY_HERE';
 
-Previous conversation:
-${conversationContext}
-
-User: ${text}
-
-Respond as ATLAS in 2-4 sentences. Be insightful and actionable. Use markdown for emphasis when useful.`,
+      const result = await think({
+        userMessage: text,
+        history: history,
+        settings: {
+          chain: [{ provider: 'openrouter', key: myKey, model: 'meta-llama/llama-3-8b-instruct:free' }],
+          maxTokens: 256,
+          temperature: 0.7
+        }
       });
+
+      const response = result.reply;
 
       setMessages((prev) => [...prev, { role: 'atlas', content: response, timestamp: Date.now() }]);
       speak(response);
@@ -82,9 +87,9 @@ Respond as ATLAS in 2-4 sentences. Be insightful and actionable. Use markdown fo
     }
     setIsProcessing(false);
   }, [messages, navigate, activate, speak]);
+  
   handleInputRef.current = handleUserInput;
 
-  // === Single voice recognition system — the shared hook ===
   const { startListening, interimText, status, supported } = useVoiceRecognition(handleUserInput);
   startListeningRef.current = startListening;
   const isListening = status === 'listening';
@@ -117,7 +122,6 @@ Respond as ATLAS in 2-4 sentences. Be insightful and actionable. Use markdown fo
 
   return (
     <div className="min-h-screen lg:pl-20 pt-16 lg:pt-0 flex flex-col">
-      {/* Header */}
       <div className="glass-card border-b border-cyan-500/10 px-6 py-4 flex items-center gap-3">
         <motion.div
           className="w-3 h-3 rounded-full bg-cyan-400"
@@ -137,7 +141,6 @@ Respond as ATLAS in 2-4 sentences. Be insightful and actionable. Use markdown fo
         </button>
       </div>
 
-      {/* Messages */}
       <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin p-4 sm:p-6 space-y-4">
         {messages.length === 0 && (
           <div className="flex items-center justify-center h-full min-h-[300px]">
@@ -188,7 +191,6 @@ Respond as ATLAS in 2-4 sentences. Be insightful and actionable. Use markdown fo
           ))}
         </AnimatePresence>
 
-        {/* Interim transcript */}
         {isListening && interimText && (
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex justify-end">
             <div className="max-w-[80%] rounded-2xl px-4 py-3 bg-cyan-600/10 border border-cyan-500/10 text-cyan-200/50 italic text-sm">
@@ -216,7 +218,6 @@ Respond as ATLAS in 2-4 sentences. Be insightful and actionable. Use markdown fo
         )}
       </div>
 
-      {/* Waveform while listening / speaking */}
       <AnimatePresence>
         {(isListening || isSpeaking) && (
           <motion.div
@@ -242,7 +243,6 @@ Respond as ATLAS in 2-4 sentences. Be insightful and actionable. Use markdown fo
         )}
       </AnimatePresence>
 
-      {/* Input area */}
       <div className="glass-card border-t border-cyan-500/10 p-4">
         <div className="max-w-3xl mx-auto flex items-center gap-3">
           <button
