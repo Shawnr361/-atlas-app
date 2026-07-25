@@ -614,7 +614,7 @@ export default function PersistentOrb() {
       // === APPLY MODULE — write real source code to codebase via GitHub ===
       if (mod?.id && mod?.source_code) {
         try {
-          const result = await applyModule(mod.id);
+          const result = await applyModule(mod);
           if (result?.success && result?.commit_url) {
             commitUrl = result.commit_url;
           } else {
