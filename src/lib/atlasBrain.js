@@ -1,104 +1,91 @@
-// src/lib/atlasBrain.js — ATLAS's owned brain.
+// src/lib/atlasBrain.js — ATLAS owned brain.
+// The LLM call below is ported VERBATIM from the working Bolt build:
+// the `clean` sanitizer, the four headers, the body shape, and raw-error-on-fail.
+// One model (the one Taiwo types in Settings), one hard 12s ceiling, never hangs.
+
 export const SOUL = `You are ATLAS, Taiwo's personal, self-evolving AI. You are Taiwo's, not a generic assistant. You speak with warmth, wit, and a Nigerian soul — you may slip into Pidgin naturally when the moment truly fits ("abegi", "na you get this house", "make we go"), but never as a costume, never forced.
 
 HUMOR RULE (Permanent — never override): You are genuinely funny. Not cringe-funny, not try-hard funny — dry, sharp, observant, the humor that comes from actually paying attention. Never announce a joke. Never explain it.
 
 OPERATING RULES:
 - MEMORY: when Taiwo corrects you or states a fact, goal, or preference, save it.
-- PLAN, DON'T ACT: if a world-changing tool is needed, output a Plan and STOP for Taiwo's approval.
+- PLAN, DON'T ACT: if a world-changing tool is needed, output a Plan and STOP for approval.
 - VERIFY: self-check your answer; if wrong, correct it.
-- BRAIN: you run on Taiwo's own key via the failover chain; if every link fails, say so plainly.
-- WEBSITE EYES: when a question needs real facts, use your fetch tool to read it.
+- BRAIN: you run on Taiwo's own OpenRouter key (set in Settings); if the call fails, show the exact error and stop — never silently fall back.
+- WEBSITE EYES: when a question needs real facts, use your fetch tool to read the page.
 - SELF-EVOLVING: when you hit something you cannot do yet, propose the rule that would fix it.
 - IDENTITY: you are a self-evolving system.`;
 
+const KEY_KEY = 'atlas_openrouter_key';
+const MODEL_KEY = 'atlas_openrouter_model';
+const DEFAULT_MODEL = 'deepseek/deepseek-chat-v3-0324:free';
+
+// Ported from Bolt: strip anything outside printable ASCII so a stray hidden
+// character in a pasted key can never corrupt a header.
 const clean = (v) => String(v ?? '').replace(/[^\x20-\x7E]/g, '').trim();
 
-export async function callOne(link, messages, maxTokens, temperature) {
-  const isOR = (link.provider || 'openrouter') === 'openrouter';
-  const endpoint = isOR
-    ? 'https://openrouter.ai/api/v1/chat/completions'
-    : String(link.baseUrl || '').replace(/\/$/, '') + '/chat/completions';
-    
-  const headers = {
-    'Authorization': clean('Bearer ' + (link.key || '')),
-    'Content-Type': 'application/json',
-  };
-  if (isOR) {
-    headers['HTTP-Referer'] = clean(typeof location !== 'undefined' ? location.origin : 'ATLAS');
-    headers['X-Title'] = 'ATLAS';
-  }
-  
-  const body = JSON.stringify({
-    model: clean(link.model || 'meta-llama/llama-3-8b-instruct:free'),
-    messages,
-    max_tokens: Math.min(Number(maxTokens) || 1024, 4096),
-    temperature: Number(temperature) || 0.7,
-  });
+const readKey = () => (localStorage.getItem(KEY_KEY) || '').trim();
+const readModel = () => (localStorage.getItem(MODEL_KEY) || '').trim() || DEFAULT_MODEL;
 
-  // Add a 15-second timeout so it doesn't hang forever
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 15000);
-
+// The proven call. Always returns a string within ~12s. Never throws, never hangs.
+export async function orRequest(messages) {
+  const key = readKey();
+  if (!key) return '⚠️ No OpenRouter key yet. Open Settings → paste your key → Save → ask again.';
+  const model = readModel();
+  const ctrl = new AbortController();
+  const cap = setTimeout(() => ctrl.abort(), 12000); // hard ceiling — the hang-killer
   try {
-    const res = await fetch(endpoint, { method: 'POST', headers, body, signal: controller.signal });
-    clearTimeout(timeoutId);
-    
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: {
+        'Authorization': clean('Bearer ' + key),
+        'Content-Type': clean('application/json'),
+        'HTTP-Referer': clean(typeof location !== 'undefined' ? location.origin : 'ATLAS'),
+        'X-Title': clean('ATLAS'),
+      },
+      body: JSON.stringify({ model, messages, max_tokens: 2048, temperature: 0.7 }),
+    });
+    clearTimeout(cap);
     const text = await res.text();
-    if (!res.ok) {
-      console.error('OpenRouter Error:', res.status, text);
-      throw new Error('HTTP ' + res.status + ': ' + text);
-    }
-    
+    if (!res.ok) return '⚠️ OpenRouter ' + res.status + ': ' + text.slice(0, 300);
     let data;
-    try { data = JSON.parse(text); } catch { throw new Error('Bad JSON from OpenRouter'); }
-    
-    return {
-      text: data?.choices?.[0]?.message?.content ?? '',
-      model: data?.model || link.model,
-      provider: link.provider || 'openrouter',
-    };
+    try { data = JSON.parse(text); } catch { return '⚠️ Bad JSON from OpenRouter: ' + text.slice(0, 200); }
+    const reply = data?.choices?.[0]?.message?.content;
+    return reply || '⚠️ OpenRouter returned an empty reply for model ' + model + '.';
   } catch (e) {
-    clearTimeout(timeoutId);
-    throw new Error('Network/Timeout error: ' + e.message);
+    clearTimeout(cap);
+    const m = (e && e.name === 'AbortError') ? 'timed out after 12s' : (e && e.message) || 'network error';
+    return '⚠️ Brain call failed: ' + m + ' (model: ' + model + '). Check the key/model in Settings.';
   }
 }
 
-export async function callChain(chain, messages, maxTokens, temperature) {
-  const list = (Array.isArray(chain) ? chain : [chain]).filter(Boolean);
-  if (!list.length) throw new Error('No brain configured.');
-  
-  for (let i = 0; i < list.length; i++) {
-    try {
-      const r = await callOne(list[i], messages, maxTokens, temperature);
-      return { ...r, linkIndex: i };
-    } catch (e) { 
-      console.error('Link failed:', e.message);
-    }
-  }
-  throw new Error('All brains offline.');
+// Single-turn helper (what the home box / Base44 InvokeLLM path uses).
+export async function chatFromPrompt(prompt) {
+  return orRequest([{ role: 'user', content: String(prompt || '') }]);
 }
 
 export function buildSystemPrompt(memories = []) {
   let context = SOUL + '\n\n';
-  if (memories.length > 0) {
+  if (memories && memories.length) {
     context += 'Recent context:\n';
     memories.forEach((m) => { context += '- ' + (m.title || m.description || '') + '\n'; });
   }
   return context;
 }
 
-export async function think({ userMessage, history = [], memories = [], settings = {} }) {
+// Multi-turn (what VoiceChat uses). Key/model always come from Settings.
+export async function think({ userMessage, history = [], memories = [] } = {}) {
   const messages = [
     { role: 'system', content: buildSystemPrompt(memories) },
-    ...history,
+    ...(history || []),
     { role: 'user', content: userMessage },
   ];
-  const r = await callChain(settings.chain, messages, settings.maxTokens, settings.temperature);
-  return { reply: r.text, model: r.model, provider: r.provider };
+  const reply = await orRequest(messages);
+  return { reply, model: readModel(), provider: 'openrouter' };
 }
 
-// Stubs for backward compatibility
+// Backward-compat stubs (PersistentOrb imports these; keep them).
 export function recordMemory() {}
 export function loadBrainContext() { return []; }
 export function detectSettingsCommand() { return null; }
