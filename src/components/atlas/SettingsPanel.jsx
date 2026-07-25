@@ -1,7 +1,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import * as THREE from 'three';
 import { motion } from 'framer-motion';
-import { X, Check } from 'lucide-react';
+import { X, Check, Key } from 'lucide-react';
 import { useAtlasSettings } from '@/lib/AtlasSettingsContext';
 import { getVoiceDescription, hasNigerianVoice } from '@/lib/nigerianVoice';
 
@@ -14,6 +14,14 @@ export default function SettingsPanel({ onClose, onConfirm }) {
   const mountRef = useRef(null);
   const { settings, updateSetting } = useAtlasSettings();
   const [pulseKey, setPulseKey] = useState(null);
+  const [openRouterKey, setOpenRouterKey] = useState('');
+  const [keySaved, setKeySaved] = useState(false);
+
+  // Load existing key on mount
+  useEffect(() => {
+    const saved = localStorage.getItem('atlas_openrouter_key');
+    if (saved) setOpenRouterKey(saved);
+  }, []);
 
   // === Three.js particle background — particles converge into panel formation ===
   useEffect(() => {
@@ -175,6 +183,15 @@ export default function SettingsPanel({ onClose, onConfirm }) {
     setTimeout(() => setPulseKey(null), 700);
   };
 
+  const handleSaveKey = () => {
+    if (openRouterKey.trim()) {
+      localStorage.setItem('atlas_openrouter_key', openRouterKey.trim());
+      setKeySaved(true);
+      onConfirm('OpenRouter key saved. ATLAS is now powered by your own fuel.');
+      setTimeout(() => setKeySaved(false), 2000);
+    }
+  };
+
   const getDisplayValue = (option) => {
     const val = settings[option.key];
     if (typeof val === 'boolean') return val ? 'ON' : 'OFF';
@@ -197,13 +214,13 @@ export default function SettingsPanel({ onClose, onConfirm }) {
       {/* 3D particle background — particles converging into panel */}
       <div ref={mountRef} className="fixed inset-0 z-0" />
 
-      {/* Close button */}
+      {/* Close button — absolute top right, z-50 to be above everything */}
       <button
         onClick={onClose}
-        className="absolute top-6 right-6 z-10 p-2.5 rounded-full glass-card text-slate-400 hover:text-slate-200 border border-slate-700/30 transition-colors"
+        className="fixed top-4 right-4 z-50 p-3 rounded-full glass-card text-slate-300 hover:text-white border border-cyan-500/30 hover:border-cyan-400/50 transition-all hover:scale-110 shadow-lg"
         aria-label="Close settings"
       >
-        <X className="w-4 h-4" />
+        <X className="w-5 h-5" />
       </button>
 
       {/* Title */}
@@ -211,14 +228,14 @@ export default function SettingsPanel({ onClose, onConfirm }) {
         initial={{ opacity: 0, y: -20 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.2 }}
-        className="z-10 mb-8 text-center"
+        className="z-10 mb-6 text-center"
       >
         <h2 className="text-lg font-mono text-cyan-400 tracking-[0.3em] uppercase glow-text">ATLAS</h2>
         <p className="text-[10px] font-mono text-cyan-400/50 tracking-[0.3em] uppercase mt-1">Settings · Tap or speak to change</p>
       </motion.div>
 
-      {/* Option cards — Voice selection */}
-      <div className="z-10 flex gap-4 max-w-md w-[85%]">
+      {/* Option cards — Voice and Speed */}
+      <div className="z-10 flex gap-4 max-w-md w-[85%] mb-6">
         {SETTING_OPTIONS.map((option, i) => (
           <motion.button
             key={option.key}
@@ -245,12 +262,50 @@ export default function SettingsPanel({ onClose, onConfirm }) {
         ))}
       </div>
 
-      {/* About section — app info */}
+      {/* API Keys section — NEW */}
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ delay: 0.5 }}
-        className="z-10 mt-8 glass-card rounded-2xl px-6 py-5 border border-cyan-500/15 max-w-md w-[85%]"
+        className="z-10 mb-6 glass-card rounded-2xl px-5 py-4 border border-cyan-500/20 max-w-md w-[85%]"
+      >
+        <div className="flex items-center gap-2 mb-3">
+          <Key className="w-4 h-4 text-cyan-400" />
+          <p className="text-[9px] font-mono text-slate-500 uppercase tracking-wider">API Keys</p>
+        </div>
+        <div className="space-y-3">
+          <div>
+            <label className="text-[10px] font-mono text-slate-400 block mb-1.5">OpenRouter Key</label>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                value={openRouterKey}
+                onChange={(e) => setOpenRouterKey(e.target.value)}
+                placeholder="sk-or-..."
+                className="flex-1 bg-slate-800/60 border border-slate-700/50 rounded-lg px-3 py-2 text-xs text-slate-200 placeholder-slate-600 focus:border-cyan-500/50 focus:outline-none font-mono"
+              />
+              <button
+                onClick={handleSaveKey}
+                className="px-3 py-2 bg-cyan-500/20 text-cyan-400 border border-cyan-500/30 rounded-lg text-xs font-mono hover:bg-cyan-500/30 transition-colors"
+              >
+                Save
+              </button>
+            </div>
+            {keySaved && (
+              <p className="text-[9px] font-mono text-emerald-400 mt-1 flex items-center gap-1">
+                <Check className="w-3 h-3" /> Key saved successfully
+              </p>
+            )}
+          </div>
+        </div>
+      </motion.div>
+
+      {/* About section — app info */}
+      <motion.div
+        initial={{ opacity: 0, y: 15 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ delay: 0.6 }}
+        className="z-10 glass-card rounded-2xl px-6 py-5 border border-cyan-500/15 max-w-md w-[85%]"
       >
         <p className="text-[9px] font-mono text-slate-500 uppercase tracking-wider mb-3 text-center">About</p>
         <div className="space-y-2 text-center">
