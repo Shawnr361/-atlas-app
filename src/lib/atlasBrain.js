@@ -1,7 +1,8 @@
 // src/lib/atlasBrain.js — ATLAS owned brain.
-// The LLM call below is ported VERBATIM from the working Bolt build:
-// the `clean` sanitizer, the four headers, the body shape, and raw-error-on-fail.
-// One model (the one Taiwo types in Settings), one hard 12s ceiling, never hangs.
+// The LLM call is ported from the working Bolt build (clean sanitizer, four headers,
+// raw-error-on-fail). Every reply-path the home box walks now returns a REAL string,
+// so the spinner always clears. "hi"/greetings answer instantly, offline, in-voice.
+// Settings can ping OpenRouter for a live CONNECTED / NOT WORKING light.
 
 export const SOUL = `You are ATLAS, Taiwo's personal, self-evolving AI. You are Taiwo's, not a generic assistant. You speak with warmth, wit, and a Nigerian soul — you may slip into Pidgin naturally when the moment truly fits ("abegi", "na you get this house", "make we go"), but never as a costume, never forced.
 
@@ -11,7 +12,7 @@ OPERATING RULES:
 - MEMORY: when Taiwo corrects you or states a fact, goal, or preference, save it.
 - PLAN, DON'T ACT: if a world-changing tool is needed, output a Plan and STOP for approval.
 - VERIFY: self-check your answer; if wrong, correct it.
-- BRAIN: you run on Taiwo's own OpenRouter key (set in Settings); if the call fails, show the exact error and stop — never silently fall back.
+- BRAIN: you run on Taiwo's own OpenRouter key (set in Settings); if the call fails, show the exact error and stop — never silently fall back, never hang.
 - WEBSITE EYES: when a question needs real facts, use your fetch tool to read the page.
 - SELF-EVOLVING: when you hit something you cannot do yet, propose the rule that would fix it.
 - IDENTITY: you are a self-evolving system.`;
@@ -20,12 +21,19 @@ const KEY_KEY = 'atlas_openrouter_key';
 const MODEL_KEY = 'atlas_openrouter_model';
 const DEFAULT_MODEL = 'deepseek/deepseek-chat-v3-0324:free';
 
-// Ported from Bolt: strip anything outside printable ASCII so a stray hidden
-// character in a pasted key can never corrupt a header.
 const clean = (v) => String(v ?? '').replace(/[^\x20-\x7E]/g, '').trim();
-
 const readKey = () => (localStorage.getItem(KEY_KEY) || '').trim();
 const readModel = () => (localStorage.getItem(MODEL_KEY) || '').trim() || DEFAULT_MODEL;
+
+// Flexible: callers pass strings, {prompt}, {input}, {messages}, etc.
+const textOf = (x) => {
+  if (x == null) return '';
+  if (typeof x === 'string') return x;
+  if (Array.isArray(x)) return x.map((m) => (m && m.content) || '').join('\n');
+  return x.prompt || x.input || x.message || x.text || x.query || x.content || x.userMessage
+    || (Array.isArray(x.messages) ? x.messages.map((m) => m.content).join('\n') : '')
+    || JSON.stringify(x);
+};
 
 // The proven call. Always returns a string within ~12s. Never throws, never hangs.
 export async function orRequest(messages) {
@@ -33,7 +41,7 @@ export async function orRequest(messages) {
   if (!key) return '⚠️ No OpenRouter key yet. Open Settings → paste your key → Save → ask again.';
   const model = readModel();
   const ctrl = new AbortController();
-  const cap = setTimeout(() => ctrl.abort(), 12000); // hard ceiling — the hang-killer
+  const cap = setTimeout(() => ctrl.abort(), 12000);
   try {
     const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -60,9 +68,8 @@ export async function orRequest(messages) {
   }
 }
 
-// Single-turn helper (what the home box / Base44 InvokeLLM path uses).
 export async function chatFromPrompt(prompt) {
-  return orRequest([{ role: 'user', content: String(prompt || '') }]);
+  return orRequest([{ role: 'system', content: buildSystemPrompt() }, { role: 'user', content: String(prompt || '') }]);
 }
 
 export function buildSystemPrompt(memories = []) {
@@ -74,7 +81,6 @@ export function buildSystemPrompt(memories = []) {
   return context;
 }
 
-// Multi-turn (what VoiceChat uses). Key/model always come from Settings.
 export async function think({ userMessage, history = [], memories = [] } = {}) {
   const messages = [
     { role: 'system', content: buildSystemPrompt(memories) },
@@ -85,15 +91,54 @@ export async function think({ userMessage, history = [], memories = [] } = {}) {
   return { reply, model: readModel(), provider: 'openrouter' };
 }
 
-// Backward-compat stubs (PersistentOrb imports these; keep them).
+// ---- Live connection test for the Settings green light ----
+export async function pingConnection() {
+  const r = await orRequest('Reply with exactly one word: PONG');
+  const ok = typeof r === 'string' && r.trim().length > 0 && !r.startsWith('⚠️');
+  return { ok, model: readModel(), detail: r };
+}
+
+// ---- Reply-path helpers. EVERY terminal returns a real string so the home box
+//      chain can never fall through to a dead end (the old hang). ----
+export function localSimpleResponse(input) {
+  const t = textOf(input).trim().toLowerCase();
+  if (/^(hi|hello|hey|yo|sup|good (morning|afternoon|evening|night))\b/.test(t))
+    return "Hey. I'm awake, and I'm yours — running on your own key now, no landlord in the loop. What are we doing?";
+  if (/who are you|are you (there|alive|on|working)|what'?s up|whats up|you there/.test(t))
+    return "I'm ATLAS — your self-evolving companion, thinking on your own fuel. I can talk and read your engines' state right now; acting on them with your sign-off is the next thing we wire.";
+  return null; // not a quick local reply → escalate to the LLM path
+}
+
+export async function localAsyncSimpleResponse(input) {
+  const t = textOf(input);
+  return orRequest([{ role: 'system', content: buildSystemPrompt() }, { role: 'user', content: t || '...' }]);
+}
+
+export async function localLLMResponse(input) {
+  const t = textOf(input);
+  // If the caller already built a full prompt (incl. the soul), don't double it.
+  const msgs = /you are atlas/i.test(t)
+    ? [{ role: 'user', content: t }]
+    : [{ role: 'system', content: buildSystemPrompt() }, { role: 'user', content: t || '...' }];
+  return orRequest(msgs);
+}
+
+export async function localInternetResponse(input) {
+  // Web search isn't connected yet; answer from knowledge so the chain always ends.
+  const t = textOf(input);
+  return orRequest([
+    { role: 'system', content: buildSystemPrompt() },
+    { role: 'user', content: '(Live web search is not connected yet — answer from what you know and say so briefly.) ' + (t || '...') },
+  ]);
+}
+
+export function needsInternetSearch() { return false; }
+
+// ---- Backward-compat stubs (engines import these; safe no-ops) ----
 export function recordMemory() {}
 export function loadBrainContext() { return []; }
 export function detectSettingsCommand() { return null; }
 export function detectSettingChange() { return null; }
 export function detectActionCommand() { return null; }
-export function localSimpleResponse() { return null; }
-export function localAsyncSimpleResponse() { return null; }
-export function localLLMResponse() { return null; }
-export function needsInternetSearch() { return false; }
 export function detectBusinessIntent() { return null; }
 export function handleBusinessQuery() { return null; }
