@@ -1,0 +1,68 @@
+{
+  "name": "Goal",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "Business Intelligence",
+        "Research",
+        "Operations",
+        "Mixed"
+      ],
+      "default": "Mixed"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "Critical",
+        "High",
+        "Medium",
+        "Low"
+      ],
+      "default": "Medium"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Pending",
+        "Executing",
+        "In Progress",
+        "Optimizing",
+        "Completed",
+        "Failed"
+      ],
+      "default": "Pending"
+    },
+    "progress": {
+      "type": "number",
+      "default": 0
+    },
+    "ai_response": {
+      "type": "string"
+    },
+    "outcome": {
+      "type": "string"
+    },
+    "accuracy_score": {
+      "type": "number",
+      "default": 0
+    },
+    "speed_score": {
+      "type": "number",
+      "default": 0
+    },
+    "lessons_learned": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ]
+}

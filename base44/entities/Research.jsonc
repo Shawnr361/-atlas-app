@@ -1,0 +1,61 @@
+{
+  "name": "Research",
+  "type": "object",
+  "properties": {
+    "question": {
+      "type": "string"
+    },
+    "hypothesis": {
+      "type": "string"
+    },
+    "methodology": {
+      "type": "string"
+    },
+    "findings": {
+      "type": "string"
+    },
+    "conclusion": {
+      "type": "string"
+    },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "Science",
+        "Technology",
+        "Business",
+        "Health",
+        "Social",
+        "General"
+      ],
+      "default": "General"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Hypothesis",
+        "Investigating",
+        "Analyzing",
+        "Concluded",
+        "Archived"
+      ],
+      "default": "Hypothesis"
+    },
+    "confidence_score": {
+      "type": "number",
+      "default": 0
+    },
+    "impact_score": {
+      "type": "number",
+      "default": 0
+    },
+    "sources consulted": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "question"
+  ]
+}

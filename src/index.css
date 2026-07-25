@@ -1,0 +1,215 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 230 25% 6%;
+    --foreground: 210 40% 92%;
+    --card: 230 25% 9%;
+    --card-foreground: 210 40% 92%;
+    --popover: 230 25% 9%;
+    --popover-foreground: 210 40% 92%;
+    --primary: 199 89% 48%;
+    --primary-foreground: 230 25% 6%;
+    --secondary: 260 60% 50%;
+    --secondary-foreground: 210 40% 98%;
+    --muted: 230 20% 14%;
+    --muted-foreground: 215 20% 55%;
+    --accent: 260 60% 50%;
+    --accent-foreground: 210 40% 98%;
+    --destructive: 0 72% 51%;
+    --destructive-foreground: 210 40% 98%;
+    --border: 230 20% 18%;
+    --input: 230 20% 18%;
+    --ring: 199 89% 48%;
+    --chart-1: 199 89% 48%;
+    --chart-2: 260 60% 50%;
+    --chart-3: 280 65% 60%;
+    --chart-4: 170 70% 45%;
+    --chart-5: 320 70% 55%;
+    --radius: 0.75rem;
+    --font-heading: ui-sans-serif, system-ui, sans-serif;
+    --font-body: ui-sans-serif, system-ui, sans-serif;
+    --font-display: ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sidebar-background: 230 25% 8%;
+    --sidebar-foreground: 210 40% 92%;
+    --sidebar-primary: 199 89% 48%;
+    --sidebar-primary-foreground: 230 25% 6%;
+    --sidebar-accent: 230 20% 14%;
+    --sidebar-accent-foreground: 210 40% 92%;
+    --sidebar-border: 230 20% 18%;
+    --sidebar-ring: 199 89% 48%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground font-body;
+  }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 20px rgba(6, 182, 212, 0.3), 0 0 60px rgba(6, 182, 212, 0.1); }
+  50% { box-shadow: 0 0 40px rgba(6, 182, 212, 0.5), 0 0 100px rgba(6, 182, 212, 0.2); }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes waveform {
+  0%, 100% { height: 8px; }
+  50% { height: 32px; }
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 3s ease-in-out infinite;
+}
+
+.animate-float {
+  animation: float 6s ease-in-out infinite;
+}
+
+.glass-card {
+  background: rgba(15, 23, 42, 0.6);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(6, 182, 212, 0.1);
+}
+
+.glass-card:hover {
+  border-color: rgba(6, 182, 212, 0.3);
+}
+
+.glow-text {
+  text-shadow: 0 0 20px rgba(6, 182, 212, 0.5);
+}
+
+.scrollbar-thin::-webkit-scrollbar {
+  width: 4px;
+}
+.scrollbar-thin::-webkit-scrollbar-track {
+  background: transparent;
+}
+.scrollbar-thin::-webkit-scrollbar-thumb {
+  background: rgba(6, 182, 212, 0.3);
+  border-radius: 4px;
+}
+
+/* ===== JARVIS-STYLE FX ===== */
+
+.jarvis-grid {
+  background-image:
+    linear-gradient(rgba(6, 182, 212, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(6, 182, 212, 0.04) 1px, transparent 1px);
+  background-size: 50px 50px;
+  mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+  -webkit-mask-image: radial-gradient(ellipse at center, black 30%, transparent 75%);
+}
+
+/* Custom cursor */
+@media (hover: hover) and (pointer: fine) {
+  * { cursor: none !important; }
+}
+.cursor-none-wrap { cursor: none; }
+.cursor-ring {
+  position: fixed;
+  top: -16px;
+  left: -16px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(6, 182, 212, 0.6);
+  box-shadow: 0 0 12px rgba(6, 182, 212, 0.4), inset 0 0 8px rgba(6, 182, 212, 0.2);
+  mix-blend-mode: screen;
+  transition: width 0.2s, height 0.2s, top 0.2s, left 0.2s;
+}
+.cursor-dot {
+  position: fixed;
+  top: -3px;
+  left: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #06b6d4;
+  box-shadow: 0 0 8px #06b6d4;
+  mix-blend-mode: screen;
+}
+.cursor-press .cursor-ring {
+  width: 52px;
+  height: 52px;
+  top: -26px;
+  left: -26px;
+  border-color: rgba(139, 92, 246, 0.8);
+  box-shadow: 0 0 20px rgba(139, 92, 246, 0.5);
+}
+
+/* Holographic glass cards — invisible so 3D renders show through */
+.glass-card {
+  background: transparent;
+  backdrop-filter: none;
+  border: 1px solid rgba(6, 182, 212, 0.1);
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.3s ease;
+}
+.glass-card::before,
+.glass-card::after {
+  display: none;
+}
+.glass-card:hover {
+  border-color: rgba(6, 182, 212, 0.2);
+}
+
+/* Scanline shimmer */
+@keyframes scanline {
+  0% { transform: translateY(-100%); }
+  100% { transform: translateY(100vh); }
+}
+.jarvis-scanline {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 80px;
+  background: linear-gradient(180deg, transparent, rgba(6, 182, 212, 0.05), transparent);
+  pointer-events: none;
+  z-index: 1;
+  animation: scanline 8s linear infinite;
+}
+
+.creator-mode {
+  --primary: 43 96% 56%;
+  --primary-foreground: 230 25% 6%;
+  --accent: 38 92% 50%;
+  --accent-foreground: 230 25% 6%;
+  --ring: 43 96% 56%;
+  --sidebar-primary: 43 96% 56%;
+  --sidebar-ring: 43 96% 56%;
+}
+
+/* Ghost panel — fully invisible, 3D renders show through */
+.ghost-panel {
+  background: transparent;
+  backdrop-filter: none;
+  border: 1px solid rgba(6, 182, 212, 0.08);
+  box-shadow: none;
+}
+.ghost-panel::before,
+.ghost-panel::after {
+  display: none;
+  pointer-events: none;
+}
+.ghost-panel:hover {
+  border-color: rgba(6, 182, 212, 0.12);
+}
+
+/* Cinematic subtitle caption — sits just above the input bar */
+.cinematic-caption {
+  text-shadow: 0 2px 16px rgba(0, 0, 0, 0.9), 0 0 30px rgba(6, 182, 212, 0.12);
+  letter-spacing: 0.01em;
+}

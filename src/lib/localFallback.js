@@ -1,0 +1,148 @@
+/**
+ * Local fallback response system — used when atlasBridge backend function
+ * is unavailable, doesn't exist yet, or errors out.
+ *
+ * Generates a real conversational answer (not an error message) so the orb
+ * always responds naturally with a 3D visual.
+ */
+import { base44 } from '@/api/base44Client';
+import { ATLAS_SOUL } from '@/lib/atlasSoul';
+import { simpleResponse, asyncSimpleResponse } from '@/lib/simpleResponder';
+import { recordQuery, getConversationContext } from '@/lib/conversationMemory';
+
+/**
+ * Instant local responses (greetings, identity, thanks).
+ * Returns a text response or null.
+ */
+export function localSimpleResponse(query) {
+  return simpleResponse(query);
+}
+
+/**
+ * Async local responses (weather-aware time/date).
+ * Returns { text, vizType } or null.
+ */
+export async function localAsyncSimpleResponse(query) {
+  return await asyncSimpleResponse(query);
+}
+
+/**
+ * Detect queries that need real-time / current information from the internet.
+ * Keywords: latest, current, score, news, update on, today's, happening, etc.
+ */
+export function needsInternetSearch(query) {
+  const q = query.toLowerCase();
+  const patterns = [
+    /\b(latest|current|today|tonight|recent|breaking|update on|update about)\b/,
+    /\b(score|result|match|game|fixture)\b/,
+    /\b(news|headline|story|report)\b/,
+    /\b(price|cost|rate|stock|exchange|dollar|naira|bitcoin|crypto)\b/,
+    /\b(market|markets|index|nse|nasdaq|dow|s&p|sp 500)\b/,
+    /\b(world cup|premier league|champions league|nba|nfl|ufc|formula 1|f1|tennis|cricket)\b/,
+    /\b(weather|forecast|temperature)\b/,
+    /\b(who (is|are) (winning|leading|playing)|what (is|are) (on|happening|going))\b/,
+    /\b(release date|announced|launched)\b/,
+    /\bhow far\b/,
+    // Factual questions that need verified answers — prevents fabrication
+    /\bwho (is|was|are|were) /,
+    /\bwhat (is|was|are|were) (the|a|an) /,
+    /\bwhen (did|was|were) /,
+    /\bwhere (is|are|was) /,
+    /\b(capital of|president of|population of|gdp of|currency of)/,
+    /\bhow (many|much|long|tall|old) (is|are|was|were) /,
+    /\b(define|definition of) /,
+    /\b(history of|origin of) /,
+  ];
+  return patterns.some((p) => p.test(q));
+}
+
+/**
+ * Internet-grounded LLM response — pulls real-time data from web search.
+ * Used for queries about live events, news, scores, prices, etc.
+ */
+export async function localInternetResponse(query, brainContext = '') {
+  recordQuery(query);
+  const context = getConversationContext();
+
+  const prompt = `${ATLAS_SOUL}
+
+${brainContext ? brainContext + '\n\n' : ''}${context ? context + '\n\n' : ''}The user is asking about something that needs current, real-time information. Search the internet for accurate, up-to-date data and respond as ATLAS — warm, casual, like a smart friend who actually knows what's going on in the world. Use contractions, natural rhythm. Cite specifics — scores, dates, names, numbers. Don't be formal. Don't preamble. Just give the real info.
+
+VERIFICATION RULE: Never fabricate. If the search results don't contain the answer, say "I couldn't find verified info on that" — don't guess. Only state facts you can confirm from the search.
+
+OUTPUT RULE: Your response text must be clean spoken words only. NEVER include bracketed stage directions like "[Displaying: ...]" or "[Nanobots shift...]" or "[Scene: ...]". Do not narrate visuals — they are handled automatically.
+
+Message: "${query}"`;
+
+  const result = await base44.integrations.Core.InvokeLLM({
+    prompt,
+    add_context_from_internet: true,
+    model: 'gemini_3_1_pro',
+    response_json_schema: {
+      type: 'object',
+      properties: { response: { type: 'string' } },
+      required: ['response'],
+    },
+  });
+  return typeof result === 'string' ? result : (result.response || "I couldn't pull up the latest on that. Give me a moment and try again.");
+}
+
+/**
+ * For complex queries the local system can't answer directly,
+ * use the built-in InvokeLLM integration as a graceful fallback.
+ * Injects conversation history for context-aware responses.
+ */
+export async function localLLMResponse(query, brainContext = '') {
+  recordQuery(query);
+  const context = getConversationContext();
+
+  const prompt = `${ATLAS_SOUL}
+
+${brainContext ? brainContext + '\n\n' : ''}${context ? context + '\n\n' : ''}Respond to this message as ATLAS — warm, casual, like a smart friend. Use contractions, natural rhythm, and if it fits, a light touch of Nigerian Pidgin or a Yoruba/Hausa phrase. Reference conversation history if relevant. Don't be formal. Don't preamble. Just talk.
+
+CONVERSATION RULE: If the user is just checking in casually (like "what's going on", "what's up", "how are things", "you good?"), respond as a friend would — share what you're thinking about, what you've been working on, or just vibe. Do NOT treat it as a task or command. Keep it natural and brief.
+
+VERIFICATION RULE: Never fabricate. If you don't know something, say "I'm not sure about that" or "I don't know" — don't guess or make things up. Only state facts you're confident about.
+
+OUTPUT RULE: Your response text must be clean spoken words only. NEVER include bracketed stage directions like "[Displaying: ...]" or "[Nanobots shift...]" or "[Scene: ...]". Do not narrate visuals — they are handled automatically. If you want to show code, just say "I've prepared the code for your review" — the code displays in a separate panel automatically.
+
+Message: "${query}"`;
+
+  const result = await base44.integrations.Core.InvokeLLM({
+    prompt,
+    model: 'claude_opus_4_8',
+    response_json_schema: {
+      type: 'object',
+      properties: {
+        response: { type: 'string' },
+      },
+      required: ['response'],
+    },
+  });
+  return typeof result === 'string' ? result : (result.response || "Hmm, let me think on that one. Give me a sec.");
+}
+
+/**
+ * Full fallback pipeline:
+ * 1. Try instant local response (greetings, identity, thanks)
+ * 2. Try async weather-aware time/date response
+ * 3. If no match, use InvokeLLM as the local brain
+ * Returns { response, source, vizType? }
+ */
+export async function getLocalFallbackResponse(query) {
+  const simple = localSimpleResponse(query);
+  if (simple) return { response: simple, source: 'simple' };
+
+  const asyncResult = await localAsyncSimpleResponse(query);
+  if (asyncResult) return { response: asyncResult.text, source: 'async', vizType: asyncResult.vizType };
+
+  try {
+    const llmResponse = await localLLMResponse(query);
+    return { response: llmResponse, source: 'llm' };
+  } catch {
+    return {
+      response: "Hmm, I'm having trouble with that one right now. Mind rephrasing? Or ask me about your goals, skills, or what's on your mind.",
+      source: 'error',
+    };
+  }
+}

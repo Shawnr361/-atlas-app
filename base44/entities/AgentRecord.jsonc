@@ -1,0 +1,61 @@
+{
+  "name": "AgentRecord",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "specialty": {
+      "type": "string",
+      "enum": [
+        "Software Engineer",
+        "Product Designer",
+        "Research Scientist",
+        "Security Auditor",
+        "Financial Planner",
+        "Teacher",
+        "Data Analyst",
+        "Data Engineer",
+        "Data Scientist",
+        "General"
+      ],
+      "default": "General"
+    },
+    "description": {
+      "type": "string"
+    },
+    "brains": {
+      "type": "string"
+    },
+    "capabilities": {
+      "type": "string"
+    },
+    "system_prompt": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Active",
+        "Idle",
+        "Busy",
+        "Offline"
+      ],
+      "default": "Idle"
+    },
+    "current_task": {
+      "type": "string"
+    },
+    "tasks_completed": {
+      "type": "number",
+      "default": 0
+    },
+    "performance_score": {
+      "type": "number",
+      "default": 0
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

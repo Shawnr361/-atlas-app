@@ -1,0 +1,49 @@
+{
+  "name": "AuditLog",
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "Perception",
+        "Action",
+        "Memory",
+        "Evolution",
+        "Security",
+        "Tool",
+        "External"
+      ],
+      "default": "Action"
+    },
+    "description": {
+      "type": "string"
+    },
+    "brain": {
+      "type": "string"
+    },
+    "details": {
+      "type": "string"
+    },
+    "approved": {
+      "type": "boolean",
+      "default": false
+    },
+    "risk_level": {
+      "type": "string",
+      "enum": [
+        "None",
+        "Low",
+        "Medium",
+        "High",
+        "Critical"
+      ],
+      "default": "None"
+    }
+  },
+  "required": [
+    "action"
+  ]
+}

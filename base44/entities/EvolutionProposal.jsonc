@@ -1,0 +1,79 @@
+{
+  "name": "EvolutionProposal",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "Performance",
+        "Code",
+        "UI",
+        "Prompt",
+        "Model",
+        "Workflow",
+        "Memory"
+      ],
+      "default": "Performance"
+    },
+    "hypothesis": {
+      "type": "string"
+    },
+    "existing_implementation": {
+      "type": "string"
+    },
+    "proposed_implementation": {
+      "type": "string"
+    },
+    "diff": {
+      "type": "string"
+    },
+    "expected_benefit": {
+      "type": "string"
+    },
+    "risk_assessment": {
+      "type": "string"
+    },
+    "benchmark_before": {
+      "type": "string"
+    },
+    "benchmark_after": {
+      "type": "string"
+    },
+    "test_results": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Proposed",
+        "Testing",
+        "Approved",
+        "Rejected",
+        "Applied",
+        "Reverted"
+      ],
+      "default": "Proposed"
+    },
+    "approval_required": {
+      "type": "boolean",
+      "default": true
+    },
+    "version": {
+      "type": "string",
+      "default": "1.0.0"
+    },
+    "rollback_available": {
+      "type": "boolean",
+      "default": true
+    }
+  },
+  "required": [
+    "title"
+  ]
+}

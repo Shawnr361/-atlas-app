@@ -1,0 +1,66 @@
+{
+  "name": "ActionPlan",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "priority": {
+      "type": "string",
+      "enum": [
+        "Critical",
+        "High",
+        "Medium",
+        "Low"
+      ],
+      "default": "Medium"
+    },
+    "category": {
+      "type": "string",
+      "enum": [
+        "Revenue",
+        "Cost Reduction",
+        "Customer Retention",
+        "Growth",
+        "Operations",
+        "Marketing"
+      ],
+      "default": "Revenue"
+    },
+    "timeline": {
+      "type": "string",
+      "enum": [
+        "Immediate",
+        "30 days",
+        "60 days",
+        "90 days"
+      ],
+      "default": "30 days"
+    },
+    "expected_impact": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Pending",
+        "In Progress",
+        "Completed",
+        "Deferred"
+      ],
+      "default": "Pending"
+    },
+    "linked_prediction": {
+      "type": "string"
+    },
+    "steps": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ]
+}

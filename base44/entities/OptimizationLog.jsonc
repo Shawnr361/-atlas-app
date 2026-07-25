@@ -1,0 +1,40 @@
+{
+  "name": "OptimizationLog",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "area": {
+      "type": "string"
+    },
+    "before_score": {
+      "type": "number",
+      "default": 0
+    },
+    "after_score": {
+      "type": "number",
+      "default": 0
+    },
+    "improvement_pct": {
+      "type": "number",
+      "default": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Pending",
+        "Applied",
+        "Reverted",
+        "Testing"
+      ],
+      "default": "Pending"
+    }
+  },
+  "required": [
+    "title"
+  ]
+}

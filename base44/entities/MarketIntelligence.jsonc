@@ -1,0 +1,37 @@
+{
+  "name": "MarketIntelligence",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "category": {
+      "type": "string"
+    },
+    "summary": {
+      "type": "string"
+    },
+    "impact_level": {
+      "type": "string",
+      "enum": [
+        "Low",
+        "Medium",
+        "High"
+      ],
+      "default": "Medium"
+    },
+    "relevance_score": {
+      "type": "number",
+      "default": 50
+    },
+    "source_url": {
+      "type": "string"
+    },
+    "sector": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "title"
+  ]
+}

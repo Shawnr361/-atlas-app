@@ -1,0 +1,42 @@
+{
+  "name": "PerformanceMetric",
+  "type": "object",
+  "properties": {
+    "metric_name": {
+      "type": "string"
+    },
+    "metric_type": {
+      "type": "string",
+      "enum": [
+        "Latency",
+        "Accuracy",
+        "Resource",
+        "Memory",
+        "Tool Success",
+        "User Feedback",
+        "Reliability"
+      ],
+      "default": "Latency"
+    },
+    "value": {
+      "type": "number",
+      "default": 0
+    },
+    "unit": {
+      "type": "string"
+    },
+    "brain": {
+      "type": "string"
+    },
+    "context": {
+      "type": "string"
+    },
+    "target_value": {
+      "type": "number",
+      "default": 0
+    }
+  },
+  "required": [
+    "metric_name"
+  ]
+}

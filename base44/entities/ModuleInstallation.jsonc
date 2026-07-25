@@ -1,0 +1,72 @@
+{
+  "name": "ModuleInstallation",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "Engine",
+        "Module",
+        "Specialist",
+        "Integration"
+      ],
+      "default": "Module"
+    },
+    "description": {
+      "type": "string"
+    },
+    "capability_gap": {
+      "type": "string"
+    },
+    "proposed_implementation": {
+      "type": "string"
+    },
+    "source_code": {
+      "type": "string"
+    },
+    "target_file": {
+      "type": "string"
+    },
+    "web_sources": {
+      "type": "string"
+    },
+    "integration_plan": {
+      "type": "string"
+    },
+    "required_resources": {
+      "type": "string"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Proposed",
+        "Approved",
+        "Installing",
+        "Active",
+        "Rejected"
+      ],
+      "default": "Proposed"
+    },
+    "install_progress": {
+      "type": "number",
+      "default": 0
+    },
+    "auto_proposed": {
+      "type": "boolean",
+      "default": false
+    },
+    "version": {
+      "type": "string",
+      "default": "1.0.0"
+    },
+    "commit_url": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

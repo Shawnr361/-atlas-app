@@ -1,0 +1,56 @@
+{
+  "name": "Skill",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "Business Intelligence",
+        "Research",
+        "Operations",
+        "Mixed"
+      ],
+      "default": "Mixed"
+    },
+    "description": {
+      "type": "string"
+    },
+    "success_rate": {
+      "type": "number",
+      "default": 0
+    },
+    "usage_count": {
+      "type": "number",
+      "default": 0
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Active",
+        "Learning",
+        "Proposed"
+      ],
+      "default": "Proposed"
+    },
+    "level": {
+      "type": "number",
+      "default": 1
+    },
+    "evolution_stage": {
+      "type": "string",
+      "enum": [
+        "Novice",
+        "Skilled",
+        "God Mode",
+        "Saint Mode"
+      ],
+      "default": "Novice"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

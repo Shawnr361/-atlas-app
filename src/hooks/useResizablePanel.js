@@ -1,0 +1,90 @@
+import { useState, useRef, useCallback, useEffect } from 'react';
+import { usePinchResize } from '@/hooks/usePinchResize';
+
+/**
+ * Reusable resizable panel hook with localStorage persistence.
+ *
+ * Provides size state, mouse/touch drag-resize via corner/edge handles,
+ * pinch-to-resize, and automatic persistence across page resets and relogins.
+ *
+ * @param {string} storageKey - localStorage key for persisting size
+ * @param {{ w: number, h: number }} defaultSize - fallback size
+ * @param {object} opts - { minW, minH }
+ * @returns {{ size, setSize, startResize, pinchHandlers }}
+ */
+export function useResizablePanel(storageKey, defaultSize, opts = {}) {
+  const { minW = 260, minH = 200 } = opts;
+
+  const [size, setSize] = useState(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        return {
+          w: Math.max(minW, parsed.w || defaultSize.w),
+          h: Math.max(minH, parsed.h || defaultSize.h),
+        };
+      }
+    } catch {}
+    return defaultSize;
+  });
+
+  // Persist to localStorage on every size change
+  useEffect(() => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify({ w: size.w, h: size.h }));
+    } catch {}
+  }, [size, storageKey]);
+
+  // === Drag-resize via edge/corner handles ===
+  const resizingRef = useRef(null);
+  const startPosRef = useRef(null);
+  const startSizeRef = useRef(null);
+
+  const startResize = useCallback((e, dir) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const p = e.touches?.[0] || e.changedTouches?.[0] || e;
+    resizingRef.current = dir;
+    startPosRef.current = { x: p.clientX, y: p.clientY };
+    startSizeRef.current = { ...size };
+    document.body.style.userSelect = 'none';
+  }, [size]);
+
+  useEffect(() => {
+    const handleMove = (e) => {
+      const dir = resizingRef.current;
+      if (!dir) return;
+      const p = e.touches?.[0] || e.changedTouches?.[0] || e;
+      const dx = p.clientX - startPosRef.current.x;
+      const dy = p.clientY - startPosRef.current.y;
+      let w = startSizeRef.current.w;
+      let h = startSizeRef.current.h;
+      if (dir.includes('e')) w = Math.max(minW, Math.min(window.innerWidth - 24, w + dx));
+      if (dir.includes('s')) h = Math.max(minH, Math.min(window.innerHeight - 80, h + dy));
+      setSize({ w, h });
+    };
+    const handleUp = () => {
+      resizingRef.current = null;
+      document.body.style.userSelect = '';
+    };
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+    window.addEventListener('touchmove', handleMove, { passive: false });
+    window.addEventListener('touchend', handleUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', handleUp);
+      window.removeEventListener('touchmove', handleMove);
+      window.removeEventListener('touchend', handleUp);
+    };
+  }, [minW, minH]);
+
+  const pinchHandlers = usePinchResize(
+    () => ({ w: size.w, h: size.h }),
+    ({ w, h }) => setSize({ w, h }),
+    { minW, minH }
+  );
+
+  return { size, setSize, startResize, pinchHandlers };
+}

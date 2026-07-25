@@ -1,0 +1,40 @@
+{
+  "name": "MemoryLog",
+  "type": "object",
+  "properties": {
+    "title": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "Business Intelligence",
+        "Research",
+        "Operations",
+        "Mixed"
+      ],
+      "default": "Mixed"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "Insight",
+        "Decision",
+        "Learning",
+        "Anomaly",
+        "Optimization"
+      ],
+      "default": "Insight"
+    },
+    "impact_score": {
+      "type": "number",
+      "default": 50
+    }
+  },
+  "required": [
+    "title"
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "name": "BusinessData",
+  "type": "object",
+  "properties": {
+    "period": {
+      "type": "string",
+      "format": "date"
+    },
+    "revenue": {
+      "type": "number",
+      "default": 0
+    },
+    "expenses": {
+      "type": "number",
+      "default": 0
+    },
+    "sales_count": {
+      "type": "number",
+      "default": 0
+    },
+    "customer_count": {
+      "type": "number",
+      "default": 0
+    },
+    "churn_count": {
+      "type": "number",
+      "default": 0
+    },
+    "marketing_spend": {
+      "type": "number",
+      "default": 0
+    },
+    "average_price": {
+      "type": "number",
+      "default": 0
+    },
+    "customer_satisfaction": {
+      "type": "number",
+      "default": 0
+    },
+    "source": {
+      "type": "string"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "period"
+  ]
+}

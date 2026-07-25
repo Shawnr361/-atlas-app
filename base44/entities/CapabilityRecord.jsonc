@@ -1,0 +1,72 @@
+{
+  "name": "CapabilityRecord",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "type": {
+      "type": "string",
+      "enum": [
+        "Module",
+        "API",
+        "Workflow",
+        "Prompt",
+        "Model",
+        "Composite"
+      ],
+      "default": "Module"
+    },
+    "goal": {
+      "type": "string"
+    },
+    "required_tools": {
+      "type": "string"
+    },
+    "required_permissions": {
+      "type": "string"
+    },
+    "workflow": {
+      "type": "string"
+    },
+    "evaluation_criteria": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string",
+      "default": "1.0.0"
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "Draft",
+        "Active",
+        "Testing",
+        "Deprecated",
+        "Archived"
+      ],
+      "default": "Draft"
+    },
+    "success_rate": {
+      "type": "number",
+      "default": 0
+    },
+    "usage_count": {
+      "type": "number",
+      "default": 0
+    },
+    "composable": {
+      "type": "boolean",
+      "default": true
+    },
+    "source": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ]
+}

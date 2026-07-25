@@ -1,0 +1,39 @@
+{
+  "name": "KnowledgeNode",
+  "type": "object",
+  "properties": {
+    "concept": {
+      "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "domain": {
+      "type": "string"
+    },
+    "connections": {
+      "type": "string"
+    },
+    "confidence": {
+      "type": "number",
+      "default": 0.5
+    },
+    "source": {
+      "type": "string",
+      "enum": [
+        "User",
+        "Verification",
+        "Inference",
+        "Learning"
+      ],
+      "default": "User"
+    },
+    "verified": {
+      "type": "boolean",
+      "default": false
+    }
+  },
+  "required": [
+    "concept"
+  ]
+}
