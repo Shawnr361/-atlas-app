@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Toaster } from "@/components/ui/toaster"
-import { QueryClientProvider } from '@tanstack/react-query'
-import queryClientInstance from '@/lib/query-client'
+import { QueryClientProvider, QueryClient } from '@tanstack/react-query'
 import { BrowserRouter as Router, Route, Routes, useLocation } from 'react-router-dom';
 import { AnimatePresence } from 'framer-motion'
 import PageNotFound from './lib/PageNotFound';
@@ -28,6 +27,8 @@ import PerformanceMonitor from '@/pages/PerformanceMonitor';
 import KnowledgeGraph from '@/pages/KnowledgeGraph';
 import ResearchLab from '@/pages/ResearchLab';
 import PasscodeGate from '@/components/atlas/PasscodeGate';
+
+const queryClient = new QueryClient();
 
 const AuthenticatedApp = () => {
   return (
@@ -75,7 +76,7 @@ function App() {
   }
   return (
     <AuthProvider>
-      <QueryClientProvider client={queryClientInstance}>
+      <QueryClientProvider client={queryClient}>
         <Router>
           <ScrollToTop />
           <Routes>
