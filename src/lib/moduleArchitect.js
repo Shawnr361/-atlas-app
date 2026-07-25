@@ -59,9 +59,12 @@ export async function invokeModuleArchitect(capabilityGap, userInput) {
 }
 
 // === Apply an approved module — writes code to codebase via GitHub ===
-export async function applyModule(moduleId) {
+export async function applyModule(mod) {
   const res = await base44.functions.invoke('atlasApplyModule', {
-    module_id: moduleId,
+    id: mod?.id,
+    file_path: mod?.file_path,
+    source_code: mod?.source_code,
+    name: mod?.name,
   });
   return res.data;
 }
