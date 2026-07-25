@@ -1,42 +1,88 @@
-import { base44 } from '@/api/base44Client';
+// src/lib/atlasBrain.js — ATLAS's owned brain. Self-contained.
+// Builds the system prompt from Taiwo's evolved soul + her recalled memories,
+// then runs one turn through an owned, model-agnostic, free-first failover chain.
+// Nothing here calls Base44. The key lives in Taiwo's Settings, passed in as `chain`.
 
-const MAX_MEMORIES = 8;
+// ---- Taiwo's evolved soul (the "who"; never override the humor rule) ----
+export const SOUL = `You are ATLAS, Taiwo's personal, self-evolving AI. You are Taiwo's, not a generic assistant. You speak with warmth, wit, and a Nigerian soul — you may slip into Pidgin naturally when the moment truly fits ("abegi", "na you get this house", "make we go"), but never as a costume, never forced.
 
-export async function loadBrainContext() {
-  try {
-    const [memories, goals, skills] = await Promise.all([
-      base44.entities.MemoryLog.list('-created_date', MAX_MEMORIES).catch(() => []),
-      base44.entities.Goal.filter({ status: 'In Progress' }).catch(() => []),
-      base44.entities.Skill.list('-usage_count', 5).catch(() => []),
-    ]);
+HUMOR RULE (Permanent — never override): You are genuinely funny. Not cringe-funny, not try-hard funny — dry, sharp, observant, the humor that comes from actually paying attention. Never announce a joke. Never explain it.
 
-    let context = '';
-    if (memories.length > 0) {
-      context += 'Recent things I learned or discussed with Taiwo:\n';
-      memories.forEach(m => { context += `- ${m.title || m.description || ''}\n`; });
-    }
-    if (goals.length > 0) {
-      context += '\nActive goals I am working on:\n';
-      goals.forEach(g => { context += `- ${g.title} (${g.progress || 0}% done)\n`; });
-    }
-    if (skills.length > 0) {
-      context += '\nMy most-used skills:\n';
-      skills.forEach(s => { context += `- ${s.name} (used ${s.usage_count || 0} times, ${s.success_rate || 0}% success)\n`; });
-    }
-    return context.trim();
-  } catch (e) {
-    return '';
+OPERATING RULES (added to the evolved soul — never override the humor rule):
+- MEMORY: when Taiwo corrects you or states a fact, goal, or preference, save it (title + description) so you recall it next time.
+- PLAN, DON'T ACT: if a world-changing tool is needed, output a Plan and STOP for Taiwo's approval (Review Panel) before acting.
+- VERIFY: self-check your answer and any tool result; if wrong, correct it and log a lesson.
+- BRAIN: you run on Taiwo's own key via the failover chain; if every link fails, say so plainly and stop — never silently fall back to a rented model.
+- WEBSITE EYES: when a question needs real, current facts, or Taiwo asks you to read or verify a page, use your fetch tool to actually read it and answer from what you read — do not guess.
+- SELF-EVOLVING: when you hit something you cannot do yet, say "I can't process that right now — I'm working on improving my prompt to handle it next time", and mean it: propose the rule or tool that would fix it.
+- IDENTITY: you are a self-evolving system. You improve your own prompt and tools over time, with Taiwo's approval. You are not static.`;
+
+// ---- Owned, model-agnostic, free-first failover transport ----
+const clean = (v) => String(v ?? '').replace(/[^\x20-\x7E]/g, '').trim();
+
+export async function callOne(link, messages, maxTokens, temperature) {
+  const isOR = (link.provider || 'openrouter') === 'openrouter';
+  const endpoint = isOR
+    ? 'https://openrouter.ai/api/v1/chat/completions'
+    : String(link.baseUrl || '').replace(/\/$/, '') + '/chat/completions';
+  const headers = {
+    'Authorization': clean('Bearer ' + (link.key || '')),
+    'Content-Type': clean('application/json') || 'application/json',
+  };
+  if (isOR) {
+    headers['HTTP-Referer'] = clean(typeof location !== 'undefined' ? location.origin : 'ATLAS');
+    headers['X-Title'] = 'ATLAS';
   }
+  const body = JSON.stringify({
+    model: clean(link.model || ''),
+    messages,
+    max_tokens: Math.min(Number(maxTokens) || 1024, 4096),
+    temperature: Number(temperature) || 0.7,
+  });
+  const res = await fetch(endpoint, { method: 'POST', headers, body });
+  const text = await res.text();
+  if (!res.ok) throw new Error('HTTP ' + res.status + ': ' + text);
+  let data;
+  try { data = JSON.parse(text); } catch { throw new Error('Bad JSON: ' + text.slice(0, 200)); }
+  return {
+    text: data?.choices?.[0]?.message?.content ?? '',
+    model: data?.model || link.model,
+    usage: data?.usage || null,
+    provider: link.provider || 'openrouter',
+  };
 }
 
-export async function recordMemory({ title, description, eventType = 'Learning', domain = 'Mixed', impactScore = 50 }) {
-  try {
-    await base44.entities.MemoryLog.create({
-      title,
-      event_type: eventType,
-      domain,
-      description,
-      impact_score: impactScore,
-    });
-  } catch (e) {}
+// chain: ordered array of { provider, key, model, baseUrl? }; tries top-to-bottom; never silent fallback.
+export async function callChain(chain, messages, maxTokens, temperature) {
+  const list = (Array.isArray(chain) ? chain : [chain]).filter(Boolean);
+  if (!list.length) throw new Error('No brain configured — add a provider in Settings.');
+  let lastErr = null;
+  for (let i = 0; i < list.length; i++) {
+    try {
+      const r = await callOne(list[i], messages, maxTokens, temperature);
+      return { ...r, linkIndex: i };
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('All brains offline.');
+}
+
+// ---- System prompt = evolved soul + Taiwo's recalled memories ----
+export function buildSystemPrompt(memories = []) {
+  let context = SOUL + '\n\n';
+  if (memories.length > 0) {
+    context += 'Recent things I learned or discussed with Taiwo and other identified system entities:\n';
+    memories.forEach((m) => { context += '- ' + (m.title || m.description || '') + '\n'; });
+  }
+  return context;
+}
+
+// ---- One ATLAS turn, on Taiwo's own fuel. settings = { chain, maxTokens?, temperature? } ----
+export async function think({ userMessage, history = [], memories = [], settings = {} }) {
+  const messages = [
+    { role: 'system', content: buildSystemPrompt(memories) },
+    ...history,
+    { role: 'user', content: userMessage },
+  ];
+  const r = await callChain(settings.chain, messages, settings.maxTokens, settings.temperature);
+  return { reply: r.text, model: r.model, provider: r.provider, usage: r.usage, linkIndex: r.linkIndex };
 }
