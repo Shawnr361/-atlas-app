@@ -37,13 +37,20 @@ export async function applyApprovedChanges(autoApproveProposed = false) {
 
   for (const p of toApply) {
     try {
-      const applyRes = await base44.functions.invoke('atlasApplyCodeEdit', {
-        proposal_id: p.id,
-        target_file: p.benchmark_before || p.title || 'unknown',
-        existing_code: p.existing_implementation || '',
-        proposed_code: p.proposed_implementation || '',
+      // Updated: Use consolidated /api/atlas endpoint with ?action=apply-code-edit
+      const applyRes = await fetch('/api/atlas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'apply-code-edit',
+          proposal_id: p.id,
+          target_file: p.benchmark_before || p.title || 'unknown',
+          existing_code: p.existing_implementation || '',
+          proposed_code: p.proposed_implementation || '',
+        }),
       });
-      if (applyRes.data?.success) {
+      const data = await applyRes.json();
+      if (data?.success) {
         await base44.entities.EvolutionProposal.update(p.id, { status: 'Applied' }).catch(() => {});
         succeeded++;
         titles.push(p.title);

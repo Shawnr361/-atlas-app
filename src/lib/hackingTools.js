@@ -1,455 +1,415 @@
 /**
- * ATLAS Hacking Tools — crypto/encoding, network recon, and security audit.
- *
- * Detection + execution for three tool categories:
- *   1. Crypto & encoding: hash, base64, hex, URL encode/decode, JWT decode
- *   2. Network & recon: DNS lookup, IP info, port scan, HTTP headers (backend)
- *   3. Security audit: password strength, security headers, vulnerability scan
- *
- * Client-side tools run directly; network/recon calls the atlasNetRecon
- * backend function for server-side operations.
+ * ATLAS Hacking Tools — Security and reconnaissance utilities.
+ * Client-side crypto/encoding tools (hash, base64, jwt-decode) run entirely
+ * in the browser. Server-side tools (DNS, port scan, HTTP headers) use /api/tools.
  */
-import { base44 } from '@/api/base44Client';
 
-// === DETECTION ===
-export function detectHackingTool(text) {
-  const q = text.toLowerCase().trim();
+// === CLIENT-SIDE TOOLS (no API needed) ===
 
-  // === CRYPTO & ENCODING ===
-  if (/\b(hash|sha256|sha-256|sha1|sha-1|sha512|sha-512|md5)\b/.test(q) && /\b(of|for|this|string|text|password)\b/.test(q)) return 'crypto';
-  if (/\b(base64|base\s*64)\b/.test(q) && /\b(encode|decode|of|for)\b/.test(q)) return 'crypto';
-  if (/\b(hex(?:adecimal)?\s+(?:encode|decode)|encode\s+hex|decode\s+hex)\b/.test(q)) return 'crypto';
-  if (/\b(url\s+(?:encode|decode)|encode\s+url|decode\s+url)\b/.test(q)) return 'crypto';
-  if (/\b(decode\s+jwt|jwt\s+decode|parse\s+jwt|read\s+jwt)\b/.test(q)) return 'crypto';
-
-  // === NETWORK & RECON ===
-  if (/\b(dns\s+(?:lookup|query|resolve)|lookup\s+dns|resolve\s+dns)\b/.test(q)) return 'recon';
-  if (/\b(ip\s+(?:info|address|lookup|details)|what.?s?\s+(?:my|the)\s+ip|ip\s+of)\b/.test(q)) return 'recon';
-  if (/\b(port\s+scan|scan\s+ports|scan\s+.*\bports?\b|open\s+ports)\b/.test(q)) return 'recon';
-  if (/\b(http\s+headers?|response\s+headers?|check\s+headers?|inspect\s+headers?|header\s+check)\b/.test(q)) return 'recon';
-  if (/\b(whois|domain\s+(?:info|lookup|whois))\b/.test(q)) return 'recon';
-
-  // === SECURITY AUDIT ===
-  if (/\b(password\s+strength|check\s+password|strong\s+is\s+(?:my|this)\s+password|password\s+(?:check|audit|score))\b/.test(q)) return 'security';
-  if (/\b(security\s+headers?|check\s+security\s+headers?|audit\s+security\s+headers?)\b/.test(q)) return 'security';
-  if (/\b(vulnerability\s+scan|vuln\s+scan|security\s+scan|scan\s+for\s+(?:vuln|security))\b/.test(q)) return 'security';
-
-  return null;
+export function hash(input, algo = 'SHA-256') {
+  const text = String(input || '');
+  if (algo === 'MD5') return md5(text);
+  if (algo === 'SHA-1') return sha1(text);
+  if (algo === 'SHA-256') return sha256(text);
+  return text;
 }
 
-// === EXECUTION DISPATCHER ===
-export async function executeHackingTool(text, toolType, onStep) {
-  if (toolType === 'crypto') return await executeCryptoTool(text, onStep);
-  if (toolType === 'recon') return await executeReconTool(text, onStep);
-  if (toolType === 'security') return await executeSecurityTool(text, onStep);
-  return null;
+export function base64Encode(str) {
+  return btoa(unescape(encodeURIComponent(str || '')));
 }
 
-// === CRYPTO & ENCODING TOOL (client-side) ===
-async function executeCryptoTool(text, onStep) {
-  onStep('Analyzing crypto request...');
-  const q = text.toLowerCase();
-
-  // --- HASH ---
-  if (/\b(hash|sha256|sha-256|sha1|sha-1|sha512|sha-512|md5)\b/.test(q)) {
-    const algorithm = q.match(/(sha512|sha-512|sha256|sha-256|sha1|sha-1|md5)/)?.[1] || 'sha256';
-    const input = extractQuotedOrAfter(text, /\b(?:of|for|this|string|text|password)\b/) || text;
-    onStep(`Hashing with ${algorithm.toUpperCase()}...`);
-
-    let hashResult = null;
-    if (algorithm.startsWith('sha')) {
-      const algo = algorithm.replace('-', '').toUpperCase();
-      const buf = await crypto.subtle.digest(algo, new TextEncoder().encode(input));
-      hashResult = Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
-    } else if (algorithm === 'md5') {
-      hashResult = md5Hash(input);
-    }
-
-    if (hashResult) {
-      const report = `=== HASH RESULT ===\nAlgorithm: ${algorithm.toUpperCase()}\nInput: ${input.substring(0, 100)}${input.length > 100 ? '...' : ''}\nHash: ${hashResult}\nLength: ${hashResult.length} hex chars (${hashResult.length * 4} bits)`;
-      return {
-        response: `Hashed your input with ${algorithm.toUpperCase()}. The hash is ${hashResult.substring(0, 32)}${hashResult.length > 32 ? '...' : ''} — full result is on screen.`,
-        content: { type: 'text', content: report, caption: `${algorithm.toUpperCase()} Hash` },
-      };
-    }
-  }
-
-  // --- BASE64 ---
-  if (/\bbase64\b/.test(q)) {
-    const isDecode = /\bdecode\b/.test(q);
-    const input = extractQuotedOrAfter(text, /\b(?:of|for|this|string|text)\b/) || text.replace(/.*base\s*64/i, '').trim();
-    onStep(`${isDecode ? 'Decoding' : 'Encoding'} base64...`);
-    try {
-      const result = isDecode
-        ? atob(input)
-        : btoa(input);
-      const report = `=== BASE64 ${isDecode ? 'DECODE' : 'ENCODE'} ===\nInput: ${input.substring(0, 100)}${input.length > 100 ? '...' : ''}\nOutput: ${result.substring(0, 200)}${result.length > 200 ? '...' : ''}`;
-      return {
-        response: `${isDecode ? 'Decoded' : 'Encoded'} your base64${isDecode ? ' — the plaintext is on screen' : ' — the encoded string is on screen'}.`,
-        content: { type: 'text', content: report, caption: `Base64 ${isDecode ? 'Decode' : 'Encode'}` },
-      };
-    } catch (e) {
-      return { response: `I couldn't ${isDecode ? 'decode' : 'encode'} that base64 — the input may be malformed.` };
-    }
-  }
-
-  // --- HEX ---
-  if (/\bhex/i.test(q)) {
-    const isDecode = /\bdecode\b/.test(q);
-    const input = extractQuotedOrAfter(text, /\b(?:of|for|this|string|text)\b/) || text.replace(/.*hex/i, '').trim();
-    onStep(`${isDecode ? 'Decoding' : 'Encoding'} hex...`);
-    try {
-      let result;
-      if (isDecode) {
-        const cleaned = input.replace(/\s+/g, '').replace(/0x/gi, '');
-        result = cleaned.match(/.{1,2}/g).map(b => String.fromCharCode(parseInt(b, 16))).join('');
-      } else {
-        result = Array.from(input).map(c => c.charCodeAt(0).toString(16).padStart(2, '0')).join(' ');
-      }
-      const report = `=== HEX ${isDecode ? 'DECODE' : 'ENCODE'} ===\nInput: ${input.substring(0, 100)}\nOutput: ${result.substring(0, 200)}`;
-      return {
-        response: `${isDecode ? 'Decoded' : 'Encoded'} hex — the result is on screen.`,
-        content: { type: 'text', content: report, caption: `Hex ${isDecode ? 'Decode' : 'Encode'}` },
-      };
-    } catch (e) {
-      return { response: `I couldn't ${isDecode ? 'decode' : 'encode'} that hex — the input may be malformed.` };
-    }
-  }
-
-  // --- URL ENCODE/DECODE ---
-  if (/\burl\s+(?:encode|decode)/.test(q) || /\b(encode|decode)\s+url\b/.test(q)) {
-    const isDecode = /\bdecode\b/.test(q);
-    const input = extractQuotedOrAfter(text, /\b(?:of|for|this|string|text)\b/) || text.replace(/.*url/i, '').trim();
-    onStep(`${isDecode ? 'Decoding' : 'Encoding'} URL...`);
-    const result = isDecode ? decodeURIComponent(input) : encodeURIComponent(input);
-    const report = `=== URL ${isDecode ? 'DECODE' : 'ENCODE'} ===\nInput: ${input.substring(0, 100)}\nOutput: ${result.substring(0, 200)}`;
-    return {
-      response: `${isDecode ? 'Decoded' : 'Encoded'} your URL — the result is on screen.`,
-      content: { type: 'text', content: report, caption: `URL ${isDecode ? 'Decode' : 'Encode'}` },
-    };
-  }
-
-  // --- JWT DECODE ---
-  if (/\bjwt\b/.test(q)) {
-    const input = extractQuotedOrAfter(text, /\b(?:jwt|token)\b/) || text.replace(/.*jwt/i, '').trim();
-    onStep('Decoding JWT...');
-    try {
-      const parts = input.split('.');
-      if (parts.length < 2) throw new Error('Invalid JWT format');
-      const decodeB64 = (s) => {
-        s = s.replace(/-/g, '+').replace(/_/g, '/');
-        while (s.length % 4) s += '=';
-        return JSON.parse(atob(s));
-      };
-      const header = decodeB64(parts[0]);
-      const payload = decodeB64(parts[1]);
-      const report = `=== JWT DECODED ===\n\nHEADER:\n${JSON.stringify(header, null, 2)}\n\nPAYLOAD:\n${JSON.stringify(payload, null, 2)}${parts[2] ? '\n\nSignature: ' + parts[2].substring(0, 40) + '...' : '\n\nNo signature (unsecured)'}`;
-      return {
-        response: `Decoded your JWT — the header and payload are on screen.`,
-        content: { type: 'text', content: report, caption: 'JWT Decoded' },
-      };
-    } catch (e) {
-      return { response: `I couldn't decode that JWT — the format may be invalid.` };
-    }
-  }
-
-  return null;
+export function base64Decode(str) {
+  try { return decodeURIComponent(escape(atob(str || ''))); } catch { return ''; }
 }
 
-// === NETWORK & RECON TOOL (backend) ===
-async function executeReconTool(text, onStep) {
-  const q = text.toLowerCase();
-
-  let action = 'auto';
-  let target = null;
-
-  if (/\bdns\b/.test(q)) action = 'dns';
-  else if (/\bport\s+scan\b/.test(q)) action = 'port_scan';
-  else if (/\bhttp\s+headers?|response\s+headers?|check\s+headers?/.test(q)) action = 'headers';
-  else if (/\bwhois\b/.test(q)) action = 'whois';
-
-  // Extract target — domain, IP, or URL
-  target = extractDomainOrIP(text);
-  if (!target) {
-    return {
-      response: "I need a domain name or IP address to run recon on. What's the target?",
-      content: null,
-    };
-  }
-
-  onStep(`Running ${action} on ${target}...`);
-
+export function jwtDecode(token) {
   try {
-    const res = await base44.functions.invoke('atlasNetRecon', { action, target, user_request: text });
-    const data = res.data;
-
-    if (!data?.success) {
-      return { response: `Recon failed — ${data?.error || 'unknown error'}.` };
-    }
-
-    onStep('Recon complete. Formatting report...');
-
-    let report = `=== NETWORK RECON REPORT ===\nTarget: ${target}\nAction: ${data.action || action}\n\n`;
-    report += data.report || JSON.stringify(data.result, null, 2);
-
-    const spokenSummary = data.summary || `Recon complete on ${target} — full report is on screen.`;
-
-    return {
-      response: spokenSummary,
-      content: { type: 'text', content: report, caption: `Recon: ${target}` },
-    };
-  } catch (e) {
-    return { response: `Recon failed — ${e.message || 'connection error'}.` };
+    const parts = (token || '').split('.');
+    if (parts.length !== 3) return null;
+    const payload = JSON.parse(atob(parts[1]));
+    return payload;
+  } catch {
+    return null;
   }
 }
 
-// === SECURITY AUDIT TOOL ===
-async function executeSecurityTool(text, onStep) {
-  const q = text.toLowerCase();
+// === SERVER-SIDE TOOLS (use /api/tools) ===
 
-  // --- PASSWORD STRENGTH (client-side) ---
-  if (/\bpassword\b/.test(q) && !/\bsecurity\s+headers?\b/.test(q)) {
-    const password = extractQuotedOrAfter(text, /\b(?:password|pass)\b/) || '';
-    if (!password) {
-      return { response: "I need a password to check. What's the password you want me to audit?" };
-    }
-    onStep('Analyzing password strength...');
+export async function dnsLookup(host) {
+  const res = await fetch('/api/tools', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'net-recon', 'action': 'dns_lookup', target: host }),
+  });
+  const data = await res.json();
+  return data.success ? data.report : null;
+}
 
-    const audit = auditPassword(password);
-    const report = `=== PASSWORD STRENGTH AUDIT ===\n\nPassword: ${'•'.repeat(password.length)} (${password.length} chars)\n\nScore: ${audit.score}/100 (${audit.rating})\n\n--- ANALYSIS ---\n${audit.checks.map(c => `${c.passed ? '✓' : '✗'} ${c.label}: ${c.detail}`).join('\n')}\n\n--- CRACK TIME ESTIMATE ---\n${audit.crackTime}\n\n--- RECOMMENDATIONS ---\n${audit.recommendations.map(r => `• ${r}`).join('\n') || 'No issues found — strong password.'}`;
+export async function portScan(host) {
+  const res = await fetch('/api/tools', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'net-recon', 'action': 'port_scan', target: host }),
+  });
+  const data = await res.json();
+  return data.success ? data : null;
+}
 
-    return {
-      response: `Password audit complete — score ${audit.score}/100 (${audit.rating}). ${audit.recommendations.length > 0 ? `I found ${audit.recommendations.length} improvement${audit.recommendations.length !== 1 ? 's' : ''} — check the report on screen.` : 'That\'s a solid password.'}`,
-      content: { type: 'text', content: report, caption: 'Password Audit' },
-    };
+export async function securityHeaders(url) {
+  const res = await fetch('/api/tools', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'net-recon', action: 'security_headers', target: url }),
+  });
+  const data = await res.json();
+  return data.success ? data.report : null;
+}
+
+export async function vulnerabilityScan(url) {
+  const res = await fetch('/api/tools', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'net-recon', action: 'vulnerability_scan', target: url }),
+  });
+  const data = await res.json();
+  return data.success ? data.report : null;
+}
+
+// === CRYPTO HELPERS (client-side) ===
+
+function md5(str) {
+  function md5cycle(x, k) {
+    let a = x[0],
+      b = x[1],
+      c = x[2],
+      d = x[3];
+    a = ff(a, b, c, d, k[0], 7, -680876936);
+    d = ff(d, a, b, c, k[1], 12, -389564586);
+    c = ff(c, d, a, b, k[2], 17, 606105819);
+    b = ff(b, c, d, a, k[3], 22, -1044525550);
+    a = ff(a, b, c, d, k[4], 7, -176418261);
+    d = ff(d, a, b, c, k[5], 12, 1200080426);
+    c = ff(c, d, a, b, k[6], 17, -1473231341);
+    b = ff(b, c, d, a, k[7], 22, -45705983);
+    a = ff(a, b, c, d, k[8], 7, 1770035416);
+    d = ff(d, a, b, c, k[9], 12, -1958414417);
+    c = ff(c, d, a, b, k[10], 17, -42063);
+    b = ff(b, c, d, a, k[11], 22, -1990404162);
+    a = ff(a, b, c, d, k[12], 7, 1804603682);
+    d = ff(d, a, b, c, k[13], 12, -40341101);
+    c = ff(c, d, a, b, k[14], 17, -1502002290);
+    b = ff(b, c, d, a, k[15], 22, 1236535329);
+    a = gg(a, b, c, d, k[1], 5, -165796510);
+    d = gg(d, a, b, c, k[6], 9, -1069501632);
+    c = gg(c, d, a, b, k[11], 14, 643717713);
+    b = gg(b, c, d, a, k[0], 20, -373897302);
+    a = gg(a, b, c, d, k[5], 5, -701558691);
+    d = gg(d, a, b, c, k[10], 9, 38016083);
+    c = gg(c, d, a, b, k[15], 14, -660478335);
+    b = gg(b, c, d, a, k[4], 20, -405537848);
+    a = gg(a, b, c, d, k[9], 5, 568446438);
+    d = gg(d, a, b, c, k[14], 9, -1019803690);
+    c = gg(c, d, a, b, k[3], 14, -187363961);
+    b = gg(b, c, d, a, k[8], 20, 1163531501);
+    a = gg(a, b, c, d, k[13], 5, -1444681467);
+    d = gg(d, a, b, c, k[2], 9, -51403784);
+    c = gg(c, d, a, b, k[7], 14, 1735328473);
+    b = gg(b, c, d, a, k[12], 20, -1926607734);
+    a = hh(a, b, c, d, k[5], 4, -378558);
+    d = hh(d, a, b, c, k[8], 11, -2022574632);
+    c = hh(c, d, a, b, k[11], 16, 1839030562);
+    b = hh(b, c, d, a, k[14], 23, -35309556);
+    a = hh(a, b, c, d, k[1], 4, -1530992060);
+    d = hh(d, a, b, c, k[4], 11, 1272893353);
+    c = hh(c, d, a, b, k[7], 16, -155497632);
+    b = hh(b, c, d, a, k[10], 23, -1094730640);
+    a = hh(a, b, c, d, k[13], 4, 681279174);
+    d = hh(d, a, b, c, k[0], 11, -358537222);
+    c = hh(c, d, a, b, k[3], 16, -722521979);
+    b = hh(b, c, d, a, k[6], 23, 76029189);
+    a = hh(a, b, c, d, k[9], 4, -640364487);
+    d = hh(d, a, b, c, k[12], 11, -421815);
+    c = hh(c, d, a, b, k[15], 16, 530742520);
+    b = hh(b, c, d, a, k[2], 23, -995338651);
+    a = ii(a, b, c, d, k[0], 6, -198630844);
+    d = ii(d, a, b, c, k[7], 10, 1126891415);
+    c = ii(c, d, a, b, k[14], 15, -1416354905);
+    b = ii(b, c, d, a, k[5], 21, -57434055);
+    a = ii(a, b, c, d, k[12], 6, 1700485571);
+    d = ii(d, a, b, c, k[3], 10, -1894986606);
+    c = ii(c, d, a, b, k[10], 15, -1051523);
+    b = ii(b, c, d, a, k[1], 21, -2054922799);
+    a = ii(a, b, c, d, k[8], 6, 1873313359);
+    d = ii(d, a, b, c, k[15], 10, -30611744);
+    c = ii(c, d, a, b, k[6], 15, -1560198380);
+    b = ii(b, c, d, a, k[13], 21, 1309151649);
+    a = ii(a, b, c, d, k[4], 6, -145523070);
+    d = ii(d, a, b, c, k[11], 10, -1120210379);
+    c = ii(c, d, a, b, k[2], 15, 718787259);
+    b = ii(b, c, d, a, k[9], 21, -343487606);
+    x[0] = add32(a, x[0]);
+    x[1] = add32(b, x[1]);
+    x[2] = add32(c, x[2]);
+    x[3] = add32(d, x[3]);
   }
 
-  // --- SECURITY HEADERS & VULN SCAN (backend) ---
-  const target = extractDomainOrIP(text);
-  if (!target) {
-    return { response: "I need a domain or URL to scan. What's the target?" };
+  function cmn(q, a, b, x, s, t) {
+    a = add32(add32(a, q), add32(x, t));
+    return add32((a << s) | (a >>> (32 - s)), b);
   }
 
-  const action = /\bsecurity\s+headers?\b/.test(q) ? 'security_headers' : 'vuln_scan';
-  onStep(`Running ${action === 'security_headers' ? 'security header audit' : 'vulnerability scan'} on ${target}...`);
-
-  try {
-    const res = await base44.functions.invoke('atlasNetRecon', { action, target, user_request: text });
-    const data = res.data;
-
-    if (!data?.success) {
-      return { response: `Security audit failed — ${data?.error || 'unknown error'}.` };
-    }
-
-    onStep('Audit complete. Generating report...');
-
-    const report = `=== ${action === 'security_headers' ? 'SECURITY HEADERS' : 'VULNERABILITY'} AUDIT ===\nTarget: ${target}\n\n${data.report || JSON.stringify(data.result, null, 2)}`;
-
-    return {
-      response: data.summary || `Security audit complete on ${target} — full report on screen.`,
-      content: { type: 'text', content: report, caption: `Security Audit: ${target}` },
-    };
-  } catch (e) {
-    return { response: `Security audit failed — ${e.message || 'connection error'}.` };
-  }
-}
-
-// === HELPERS ===
-
-function extractQuotedOrAfter(text, keyword) {
-  // Try quoted strings first
-  const quoted = text.match(/["'`]([^"'`]+)["'`]/);
-  if (quoted) return quoted[1];
-
-  // Try extracting after keyword
-  const match = text.match(new RegExp(keyword.source + '\\s+(.+)', 'i'));
-  if (match) return match[1].replace(/[.?!]$/, '').trim();
-
-  return null;
-}
-
-function extractDomainOrIP(text) {
-  // URL
-  const urlMatch = text.match(/https?:\/\/([^\s\/]+)/i);
-  if (urlMatch) return urlMatch[1];
-
-  // IP address
-  const ipMatch = text.match(/\b(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})\b/);
-  if (ipMatch) return ipMatch[1];
-
-  // Domain name
-  const domainMatch = text.match(/\b([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.(?:com|org|net|io|co|ai|dev|app|xyz|me|ng|uk|us|de|fr|tv|info|biz|cloud|tech|online|site|store))[\/\s]?/i);
-  if (domainMatch) return domainMatch[1].toLowerCase();
-
-  // Domain with subdomain
-  const subdomainMatch = text.match(/\b([a-z0-9][-a-z0-9.]+\.[a-z]{2,})[\/\s]?/i);
-  if (subdomainMatch) return subdomainMatch[1].toLowerCase();
-
-  return null;
-}
-
-function auditPassword(password) {
-  const checks = [
-    { label: 'Length ≥ 12', passed: password.length >= 12, detail: `${password.length} characters` },
-    { label: 'Length ≥ 8', passed: password.length >= 8, detail: `${password.length} characters` },
-    { label: 'Uppercase letter', passed: /[A-Z]/.test(password), detail: /[A-Z]/.test(password) ? 'Present' : 'Missing' },
-    { label: 'Lowercase letter', passed: /[a-z]/.test(password), detail: /[a-z]/.test(password) ? 'Present' : 'Missing' },
-    { label: 'Number', passed: /\d/.test(password), detail: /\d/.test(password) ? 'Present' : 'Missing' },
-    { label: 'Special character', passed: /[^A-Za-z0-9]/.test(password), detail: /[^A-Za-z0-9]/.test(password) ? 'Present' : 'Missing' },
-    { label: 'No common patterns', passed: !/(123|abc|password|qwerty|admin|letmein|welcome|monkey|dragon)/i.test(password), detail: !/(123|abc|password|qwerty|admin|letmein|welcome|monkey|dragon)/i.test(password) ? 'Clean' : 'Contains common pattern' },
-  ];
-
-  let score = 0;
-  if (password.length >= 8) score += 10;
-  if (password.length >= 12) score += 20;
-  if (password.length >= 16) score += 10;
-  if (/[A-Z]/.test(password)) score += 15;
-  if (/[a-z]/.test(password)) score += 15;
-  if (/\d/.test(password)) score += 15;
-  if (/[^A-Za-z0-9]/.test(password)) score += 15;
-  if (!/(123|abc|password|qwerty|admin|letmein|welcome|monkey|dragon)/i.test(password)) score += 10;
-
-  score = Math.min(100, score);
-
-  let rating = 'Very Weak';
-  if (score >= 80) rating = 'Strong';
-  else if (score >= 60) rating = 'Moderate';
-  else if (score >= 40) rating = 'Weak';
-
-  // Entropy-based crack time estimate
-  const charset = (/[a-z]/.test(password) ? 26 : 0) + (/[A-Z]/.test(password) ? 26 : 0) + (/\d/.test(password) ? 10 : 0) + (/[^A-Za-z0-9]/.test(password) ? 32 : 0) || 26;
-  const entropy = password.length * Math.log2(charset);
-  const guessesPerSecond = 1e10; // offline fast hash
-  const seconds = Math.pow(2, entropy) / guessesPerSecond;
-  const crackTime = formatTime(seconds);
-
-  const recommendations = [];
-  if (password.length < 12) recommendations.push('Use at least 12 characters');
-  if (!/[A-Z]/.test(password)) recommendations.push('Add uppercase letters');
-  if (!/[a-z]/.test(password)) recommendations.push('Add lowercase letters');
-  if (!/\d/.test(password)) recommendations.push('Add numbers');
-  if (!/[^A-Za-z0-9]/.test(password)) recommendations.push('Add special characters (!@#$...)');
-  if (/(123|abc|password|qwerty|admin|letmein|welcome|monkey|dragon)/i.test(password)) recommendations.push('Avoid common patterns and dictionary words');
-
-  return { score, rating, checks, crackTime, recommendations };
-}
-
-function formatTime(seconds) {
-  if (seconds < 1) return 'Instant';
-  if (seconds < 60) return `${Math.round(seconds)} seconds`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} minutes`;
-  if (seconds < 86400) return `${Math.round(seconds / 3600)} hours`;
-  if (seconds < 31536000) return `${Math.round(seconds / 86400)} days`;
-  if (seconds < 31536000 * 100) return `${Math.round(seconds / 31536000)} years`;
-  if (seconds < 31536000 * 1e6) return `${Math.round(seconds / 31536000 / 1000)} thousand years`;
-  if (seconds < 31536000 * 1e9) return `${Math.round(seconds / 31536000 / 1e6)} million years`;
-  return 'Centuries+ (effectively uncrackable)';
-}
-
-// === Minimal MD5 implementation (Web Crypto API doesn't support MD5) ===
-function md5Hash(str) {
-  function rotateLeft(x, n) { return (x << n) | (x >>> (32 - n)); }
-
-  function addUnsigned(x, y) {
-    const x4 = x & 0x40000000;
-    const y4 = y & 0x40000000;
-    const x8 = x & 0x80000000;
-    const y8 = y & 0x80000000;
-    const result = (x & 0x3fffffff) + (y & 0x3fffffff);
-    if (x4 & y4) return result ^ 0x80000000 ^ x8 ^ y8;
-    if (x4 | y4) {
-      if (result & 0x40000000) return result ^ 0xc0000000 ^ x8 ^ y8;
-      return result ^ 0x40000000 ^ x8 ^ y8;
-    }
-    return result ^ x8 ^ y8;
+  function ff(a, b, c, d, x, s, t) {
+    return cmn((b & c) | (~b & d), a, b, x, s, t);
   }
 
-  function F(x, y, z) { return (x & y) | (~x & z); }
-  function G(x, y, z) { return (x & z) | (y & ~z); }
-  function H(x, y, z) { return x ^ y ^ z; }
-  function I(x, y, z) { return y ^ (x | ~z); }
+  function gg(a, b, c, d, x, s, t) {
+    return cmn((b & d) | (c & ~d), a, b, x, s, t);
+  }
 
-  function FF(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(F(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
-  function GG(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(G(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
-  function HH(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(H(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
-  function II(a, b, c, d, x, s, ac) { a = addUnsigned(a, addUnsigned(addUnsigned(I(b, c, d), x), ac)); return addUnsigned(rotateLeft(a, s), b); }
+  function hh(a, b, c, d, x, s, t) {
+    return cmn(b ^ c ^ d, a, b, x, s, t);
+  }
+
+  function ii(a, b, c, d, x, s, t) {
+    return cmn(c ^ (b | ~d), a, b, x, s, t);
+  }
+
+  function add32(a, b) {
+    return (a + b) >>> 0;
+  }
+
+  function rotateLeft(x, n) {
+    return (x << n) | (x >>> (32 - n));
+  }
+
+  function F(x, y, z) {
+    return (x & y) | (~x & z);
+  }
+
+  function G(x, y, z) {
+    return (x & z) | (y & ~z);
+  }
+
+  function H(x, y, z) {
+    return x ^ y ^ z;
+  }
+
+  function I(x, y, z) {
+    return y ^ (x | ~z);
+  }
 
   function convertToWordArray(str) {
-    const msgLength = str.length;
-    const words = [];
-    for (let i = 0; i < msgLength - 3; i += 4) {
-      words[i >> 2] = str.charCodeAt(i) | (str.charCodeAt(i + 1) << 8) | (str.charCodeAt(i + 2) << 16) | (str.charCodeAt(i + 3) << 24);
+    const lMessageLength = str.length;
+    let lNumberOfWords = ((lMessageLength + 8) >> 6) + 1;
+    const lWordArray = new Array(lNumberOfWords * 16);
+    let lBytePosition = 0;
+    let lByteCount = 0;
+    while (lByteCount < lMessageLength) {
+      lWordArray[lBytePosition >> 2] = (lWordArray[lBytePosition >> 2] || 0) | (str.charCodeAt(lByteCount) << (lBytePosition % 4) * 8);
+      lBytePosition++;
+      lByteCount++;
     }
-    const remaining = msgLength % 4;
-    const wordIndex = msgLength - remaining;
-    let word = str.charCodeAt(wordIndex);
-    if (remaining > 1) word |= str.charCodeAt(wordIndex + 1) << 8;
-    if (remaining > 2) word |= str.charCodeAt(wordIndex + 2) << 16;
-    word |= 0x80 << (remaining * 8);
-    words[wordIndex >> 2] = word;
-
-    // Pad to 64-char boundary
-    while ((words.length * 4) % 64 !== 56) words.push(0);
-    const bitLength = msgLength * 8;
-    words.push(bitLength & 0xffffffff);
-    words.push(Math.floor(bitLength / 0x100000000));
-    return words;
+    lWordArray[lBytePosition >> 2] = (lWordArray[lBytePosition >> 2] || 0) | (0x80 << (lBytePosition % 4) * 8);
+    lNumberOfWords = ((lMessageLength + 8) >> 6) + 1;
+    lWordArray[lNumberOfWords * 16 - 2] = lMessageLength << 3;
+    lWordArray[lNumberOfWords * 16 - 1] = lMessageLength >>> 29;
+    return lWordArray;
   }
 
   function wordToHex(value) {
-    let str = '';
-    for (let i = 0; i < 4; i++) {
-      const v = (value >> (i * 8)) & 0xff;
-      str += ('0' + v.toString(16)).slice(-2);
+    let output = '';
+    let hex = '';
+    for (let i = 0; i <= 3; i++) {
+      hex = ((value >>> (i * 8 + 4)) & 0x0f).toString(16);
+      output += hex;
+      hex = (value >>> (i * 8) & 0x0f).toString(16);
+      output += hex;
     }
-    return str;
+    return output;
   }
 
   const x = convertToWordArray(str);
-  const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-             5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-             4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-             6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
-  const K = [0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee,
-             0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501,
-             0x698098d8, 0x8b44f7af, 0xffff5bb1, 0x895cd7be,
-             0x6b901122, 0xfd987193, 0xa679438e, 0x49b40821,
-             0xf61e2562, 0xc040b340, 0x265e5a51, 0xe9b6c7aa,
-             0xd62f105d, 0x02441453, 0xd8a1e681, 0xe7d3fbc8,
-             0x21e1cde6, 0xc33707d6, 0xf4d50d87, 0x455a14ed,
-             0xa9e3e905, 0xfcefa3f8, 0x676f02d9, 0x8d2a4c8a,
-             0xfffa3942, 0x8771f681, 0x6d9d6122, 0xfde5380c,
-             0xa4beea44, 0x4bdecfa9, 0xf6bb4b60, 0xbebfbc70,
-             0x289b7ec6, 0xeaa127fa, 0xd4ef3085, 0x04881d05,
-             0xd9d4d039, 0xe6db99e5, 0x1fa27cf8, 0xc4ac5665,
-             0xf4292244, 0x432aff97, 0xab9423a7, 0xfc93a039,
-             0x655b59c3, 0x8f0ccc92, 0xffeff47d, 0x85845dd1,
-             0x6fa87e4f, 0xfe2ce6e0, 0xa3014314, 0x4e0811a1,
-             0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391];
-
-  let a = 0x67452301, b = 0xefcdab89, c = 0x98badcfe, d = 0x10325476;
-
+  let a = 1732584193;
+  let b = 4023233417;
+  let c = 2562383102;
+  let d = 271733878;
   for (let i = 0; i < x.length; i += 16) {
-    const aa = a, bb = b, cc = c, dd = d;
-    for (let j = 0; j < 64; j++) {
-      let f, g;
-      if (j < 16) { f = F(b, c, d); g = j; }
-      else if (j < 32) { f = G(b, c, d); g = (5 * j + 1) % 16; }
-      else if (j < 48) { f = H(b, c, d); g = (3 * j + 5) % 16; }
-      else { f = I(b, c, d); g = (7 * j) % 16; }
+    const aa = a;
+    const bb = b;
+    const cc = c;
+    const dd = d;
+    a = md5cycle(x.slice(i, i + 16), [a, b, c, d]);
+    b = a[1];
+    c = a[2];
+    d = a[3];
+    a = a[0];
+  }
+  return wordToHex(a) + wordToHex(b) + wordToHex(c) + wordToHex(d);
+}
 
-      const temp = d;
+function sha1(str) {
+  const rotateLeft = (n, b) => (n << b) | (n >>> (32 - b));
+  const cvtHex = (val) => {
+    let hexStr = '';
+    for (let i = 7; i >= 0; i--) hexStr += ((val >>> (i * 4)) & 0xf).toString(16);
+    return hexStr;
+  };
+  const S = [
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8, 3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2, 4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13,
+  ];
+  const X = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
+  let W = [];
+  for (let i = 0; i < 80; i++) W[i] = 0;
+  const str2blks = (str) => {
+    const nblk = ((str.length + 8) >> 6) + 1;
+    const blks = [];
+    for (let i = 0; i < nblk * 16; i++) blks[i] = 0;
+    for (let i = 0; i < str.length; i++) blks[i >> 2] |= (str.charCodeAt(i) & 0xff) << (24 - (i % 4) * 8);
+    blks[str.length >> 2] |= 0x80 << (24 - (str.length % 4) * 8);
+    blks[nblk * 16 - 1] = str.length * 8;
+    return blks;
+  };
+  const blks = str2blks(str);
+  for (let i = 0; i < blks.length; i += 16) {
+    for (let j = 0; j < 16; j++) W[j] = blks[i + j];
+    for (let j = 16; j < 80; j++) W[j] = rotateLeft(W[j - 3] ^ W[j - 8] ^ W[j - 14] ^ W[j - 16], 1);
+    let A = X[0];
+    let B = X[1];
+    let C = X[2];
+    let D = X[3];
+    let E = X[4];
+    for (let j = 0; j < 80; j++) {
+      let F, K;
+      if (j < 20) {
+        F = (B & C) | (~B & D);
+        K = 0x5a827999;
+      } else if (j < 40) {
+        F = B ^ C ^ D;
+        K = 0x6ed9eba1;
+      } else if (j < 60) {
+        F = (B & C) | (B & D) | (C & D);
+        K = 0x8f1bbcdc;
+      } else {
+        F = B ^ C ^ D;
+        K = 0xca62c1d6;
+      }
+      const tmp = (rotateLeft(A, 5) + F + E + K + W[j]) >>> 0;
+      E = D;
+      D = C;
+      C = rotateLeft(B, 30);
+      B = A;
+      A = tmp;
+    }
+    X[0] = (X[0] + A) >>> 0;
+    X[1] = (X[1] + B) >>> 0;
+    X[2] = (X[2] + C) >>> 0;
+    X[3] = (X[3] + D) >>> 0;
+    X[4] = (X[4] + E) >>> 0;
+  }
+  return cvtHex(X[0]) + cvtHex(X[1]) + cvtHex(X[2]) + cvtHex(X[3]) + cvtHex(X[4]);
+}
+
+function sha256(str) {
+  const K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ];
+  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+  const Mask32 = 0x100000000;
+  const add32 = (a, b) => (a + b) % Mask32;
+  const X = [];
+  const W = [];
+  const toHexStr = (n) => {
+    let s = '';
+    for (let i = 7; i >= 0; i--) s += ((n >>> (i * 4)) & 0xf).toString(16);
+    return s;
+  };
+  const Utf8Encode = (str) => {
+    let s = '';
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      if (c < 0x80) s += String.fromCharCode(c);
+      else if (c < 0x800) s += String.fromCharCode(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+      else if (c < 0x10000) s += String.fromCharCode(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+      else s += String.fromCharCode(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+    }
+    return s;
+  };
+  str = Utf8Encode(str);
+  const strLen = str.length * 8;
+  const m = [];
+  for (let i = 0; i < str.length; i++) m[i >> 2] = (m[i >> 2] || 0) | (str.charCodeAt(i) << (24 - (i % 4) * 8));
+  m[strLen >> 5] = (m[strLen >> 5] || 0) | (0x80 << (24 - (strLen % 32)));
+  m[(((strLen + 64) >> 9) << 4) + 15] = strLen;
+  for (let i = 0; i < m.length; i += 16) {
+    const w0 = m[i],
+      w1 = m[i + 1],
+      w2 = m[i + 2],
+      w3 = m[i + 3],
+      w4 = m[i + 4],
+      w5 = m[i + 5],
+      w6 = m[i + 6],
+      w7 = m[i + 7],
+      w8 = m[i + 8],
+      w9 = m[i + 9],
+      w10 = m[i + 10],
+      w11 = m[i + 11],
+      w12 = m[i + 12],
+      w13 = m[i + 13],
+      w14 = m[i + 14],
+      w15 = m[i + 15];
+    let a = H[0],
+      b = H[1],
+      c = H[2],
+      d = H[3],
+      e = H[4],
+      f = H[5],
+      g = H[6],
+      h = H[7];
+    W[0] = w0;
+    W[1] = w1;
+    W[2] = w2;
+    W[3] = w3;
+    W[4] = w4;
+    W[5] = w5;
+    W[6] = w6;
+    W[7] = w7;
+    W[8] = w8;
+    W[9] = w9;
+    W[10] = w10;
+    W[11] = w11;
+    W[12] = w12;
+    W[13] = w13;
+    W[14] = w14;
+    W[15] = w15;
+    for (let j = 16; j < 64; j++) {
+      const s0 = ((W[j - 15] >>> 7) | (W[j - 15] << 25)) ^ ((W[j - 15] >>> 18) | (W[j - 15] << 14)) ^ (W[j - 15] >>> 3);
+      const s1 = ((W[j - 2] >>> 17) | (W[j - 2] << 15)) ^ ((W[j - 2] >>> 19) | (W[j - 2] << 13)) ^ (W[j - 2] >>> 10);
+      W[j] = add32(add32(add32(W[j - 16], s0), W[j - 7]), s1);
+    }
+    for (let j = 0; j < 64; j++) {
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+      const ch = (e & f) ^ (~e & g);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const t1 = add32(add32(add32(add32(h, S1), ch), K[j]), W[j]);
+      const t2 = add32(S0, maj);
+      h = g;
+      g = f;
+      f = e;
+      e = add32(d, t1);
       d = c;
       c = b;
-      const tempA = addUnsigned(a, addUnsigned(addUnsigned(f, x[g + i] || 0), K[j]));
-      b = addUnsigned(rotateLeft(tempA, S[j]), temp);
-      a = temp;
+      b = a;
+      a = add32(t1, t2);
     }
-    a = addUnsigned(a, aa);
-    b = addUnsigned(b, bb);
-    c = addUnsigned(c, cc);
-    d = addUnsigned(d, dd);
+    H[0] = add32(H[0], a);
+    H[1] = add32(H[1], b);
+    H[2] = add32(H[2], c);
+    H[3] = add32(H[3], d);
+    H[4] = add32(H[4], e);
+    H[5] = add32(H[5], f);
+    H[6] = add32(H[6], g);
+    H[7] = add32(H[7], h);
   }
-
-  return (wordToHex(a) + wordToHex(b) + wordToHex(c) + wordToHex(d)).toLowerCase();
+  return toHexStr(H[0]) + toHexStr(H[1]) + toHexStr(H[2]) + toHexStr(H[3]) + toHexStr(H[4]) + toHexStr(H[5]) + toHexStr(H[6]) + toHexStr(H[7]);
 }
