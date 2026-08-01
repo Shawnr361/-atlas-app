@@ -39,7 +39,7 @@ export async function dnsLookup(host) {
   const res = await fetch('/api/tools', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'net-recon', 'action': 'dns_lookup', target: host }),
+    body: JSON.stringify({ action: 'net-recon', innerAction: 'dns_lookup', target: host }),
   });
   const data = await res.json();
   return data.success ? data.report : null;
@@ -49,7 +49,7 @@ export async function portScan(host) {
   const res = await fetch('/api/tools', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'net-recon', 'action': 'port_scan', target: host }),
+    body: JSON.stringify({ action: 'net-recon', innerAction: 'port_scan', target: host }),
   });
   const data = await res.json();
   return data.success ? data : null;
@@ -59,7 +59,7 @@ export async function securityHeaders(url) {
   const res = await fetch('/api/tools', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'net-recon', action: 'security_headers', target: url }),
+    body: JSON.stringify({ action: 'net-recon', innerAction: 'security_headers', target: url }),
   });
   const data = await res.json();
   return data.success ? data.report : null;
@@ -69,10 +69,203 @@ export async function vulnerabilityScan(url) {
   const res = await fetch('/api/tools', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'net-recon', action: 'vulnerability_scan', target: url }),
+    body: JSON.stringify({ action: 'net-recon', innerAction: 'vulnerability_scan', target: url }),
   });
   const data = await res.json();
   return data.success ? data.report : null;
+}
+
+// === DETECTION & EXECUTION (for hackToolRunner) ===
+
+/**
+ * Detects if the user text matches a hacking/security tool pattern.
+ * Returns the tool type or null if no match.
+ */
+export function detectHackingTool(text) {
+  if (!text || typeof text !== 'string') return null;
+
+  // Hash/encoding patterns
+  if (/\b(hash|md5|sha|encode|decode|base64|jwt|jwt-decode)\b/i.test(text)) {
+    return 'crypto';
+  }
+
+  // DNS/network patterns
+  if (/\b(dns|lookup|nslookup|domain|whois|ip info|host)\b/i.test(text)) {
+    return 'dns';
+  }
+
+  // Port scan patterns
+  if (/\b(port|scan|open port|reachable|listening)\b/i.test(text)) {
+    return 'port-scan';
+  }
+
+  // Security header patterns
+  if (/\b(security header|csp|hsts|x-frame|ssl|tls|certificate)\b/i.test(text)) {
+    return 'security-headers';
+  }
+
+  // Vulnerability patterns
+  if (/\b(vulnerability|vulnerable|exploit|weakness|exposure)\b/i.test(text)) {
+    return 'vuln-scan';
+  }
+
+  return null;
+}
+
+/**
+ * Executes a hacking tool and returns { response, content } or null on failure.
+ */
+export async function executeHackingTool(text, toolType, onStep) {
+  try {
+    if (toolType === 'crypto') {
+      return executeCryptoTool(text, onStep);
+    }
+    if (toolType === 'dns') {
+      return executeDnsTool(text, onStep);
+    }
+    if (toolType === 'port-scan') {
+      return executePortScanTool(text, onStep);
+    }
+    if (toolType === 'security-headers') {
+      return executeSecurityHeadersTool(text, onStep);
+    }
+    if (toolType === 'vuln-scan') {
+      return executeVulnScanTool(text, onStep);
+    }
+  } catch (e) {
+    onStep?.(`Error: ${e.message}`);
+  }
+  return null;
+}
+
+async function executeCryptoTool(text, onStep) {
+  onStep?.('Processing crypto/encoding...');
+
+  // Extract algorithm or encoding type
+  let algo = 'SHA-256';
+  let input = text;
+
+  if (/\bmd5\b/i.test(text)) algo = 'MD5';
+  if (/\bsha-?1\b/i.test(text)) algo = 'SHA-1';
+  if (/\bsha-?256\b/i.test(text)) algo = 'SHA-256';
+
+  // Extract input (simple heuristic: after "hash" or "encode")
+  const hashMatch = text.match(/hash[:\s]+([^\n]+)/i);
+  const encodeMatch = text.match(/encode[:\s]+([^\n]+)/i);
+  const decodeMatch = text.match(/decode[:\s]+([^\n]+)/i);
+
+  if (hashMatch) {
+    const result = hash(hashMatch[1].trim(), algo);
+    return {
+      response: `${algo} hash: ${result}`,
+      content: { type: 'text', content: result },
+    };
+  }
+
+  if (encodeMatch) {
+    const result = base64Encode(encodeMatch[1].trim());
+    return {
+      response: `Base64 encoded: ${result}`,
+      content: { type: 'text', content: result },
+    };
+  }
+
+  if (decodeMatch) {
+    const result = base64Decode(decodeMatch[1].trim());
+    return {
+      response: `Base64 decoded: ${result}`,
+      content: { type: 'text', content: result },
+    };
+  }
+
+  return {
+    response: 'Crypto tool ready. Ask me to hash, encode, or decode something.',
+    content: { type: 'text', content: 'Crypto tool ready' },
+  };
+}
+
+async function executeDnsTool(text, onStep) {
+  onStep?.('Running DNS lookup...');
+
+  // Extract host from text
+  const hostMatch = text.match(/(?:lookup|dns|host)\s+([a-z0-9.-]+\.[a-z]{2,})/i);
+  if (!hostMatch) {
+    return {
+      response: 'DNS tool ready. Ask me to look up a domain.',
+      content: { type: 'text', content: 'DNS tool ready' },
+    };
+  }
+
+  const host = hostMatch[1];
+  const result = await dnsLookup(host);
+
+  return {
+    response: result || `Could not resolve ${host}`,
+    content: { type: 'text', content: result || `No DNS info for ${host}` },
+  };
+}
+
+async function executePortScanTool(text, onStep) {
+  onStep?.('Scanning ports...');
+
+  // Extract host from text
+  const hostMatch = text.match(/(?:scan|port)\s+([a-z0-9.-]+)/i);
+  if (!hostMatch) {
+    return {
+      response: 'Port scan tool ready. Ask me to scan a host.',
+      content: { type: 'text', content: 'Port scan ready' },
+    };
+  }
+
+  const host = hostMatch[1];
+  const result = await portScan(host);
+
+  return {
+    response: result?.report || `Port scan failed for ${host}`,
+    content: { type: 'text', content: result?.report || `No results for ${host}` },
+  };
+}
+
+async function executeSecurityHeadersTool(text, onStep) {
+  onStep?.('Checking security headers...');
+
+  // Extract URL from text
+  const urlMatch = text.match(/https?:\/\/[^\s]+|[a-z0-9.-]+\.[a-z]{2,}/i);
+  if (!urlMatch) {
+    return {
+      response: 'Security headers tool ready. Ask me to check a URL.',
+      content: { type: 'text', content: 'Security headers ready' },
+    };
+  }
+
+  const url = urlMatch[0];
+  const result = await securityHeaders(url);
+
+  return {
+    response: result || `Could not check security headers for ${url}`,
+    content: { type: 'text', content: result || `No headers for ${url}` },
+  };
+}
+
+async function executeVulnScanTool(text, onStep) {
+  onStep?.('Running vulnerability scan...');
+
+  // Extract URL from text
+  const urlMatch = text.match(/https?:\/\/[^\s]+|[a-z0-9.-]+\.[a-z]{2,}/i);
+  if (!urlMatch) {
+    return {
+      response: 'Vulnerability scan tool ready. Ask me to scan a URL.',
+      content: { type: 'text', content: 'Vuln scan ready' },
+    };
+  }
+
+  const url = urlMatch[0];
+  const result = await vulnerabilityScan(url);
+
+  return {
+    response: result || `Could not scan ${url} for vulnerabilities`,
+    content: { type: 'text', content: result || `No vuln data for ${url}` },
+  };
 }
 
 // === CRYPTO HELPERS (client-side) ===
@@ -87,329 +280,380 @@ function md5(str) {
     d = ff(d, a, b, c, k[1], 12, -389564586);
     c = ff(c, d, a, b, k[2], 17, 606105819);
     b = ff(b, c, d, a, k[3], 22, -1044525550);
-    a = ff(a, b, c, d, k[4], 7, -176418261);
-    d = ff(d, a, b, c, k[5], 12, 1200080426);
-    c = ff(c, d, a, b, k[6], 17, -1473231341);
-    b = ff(b, c, d, a, k[7], 22, -45705983);
-    a = ff(a, b, c, d, k[8], 7, 1770035416);
-    d = ff(d, a, b, c, k[9], 12, -1958414417);
-    c = ff(c, d, a, b, k[10], 17, -42063);
-    b = ff(b, c, d, a, k[11], 22, -1990404162);
-    a = ff(a, b, c, d, k[12], 7, 1804603682);
-    d = ff(d, a, b, c, k[13], 12, -40341101);
-    c = ff(c, d, a, b, k[14], 17, -1502002290);
-    b = ff(b, c, d, a, k[15], 22, 1236535329);
-    a = gg(a, b, c, d, k[1], 5, -165796510);
-    d = gg(d, a, b, c, k[6], 9, -1069501632);
-    c = gg(c, d, a, b, k[11], 14, 643717713);
-    b = gg(b, c, d, a, k[0], 20, -373897302);
-    a = gg(a, b, c, d, k[5], 5, -701558691);
-    d = gg(d, a, b, c, k[10], 9, 38016083);
-    c = gg(c, d, a, b, k[15], 14, -660478335);
-    b = gg(b, c, d, a, k[4], 20, -405537848);
-    a = gg(a, b, c, d, k[9], 5, 568446438);
-    d = gg(d, a, b, c, k[14], 9, -1019803690);
-    c = gg(c, d, a, b, k[3], 14, -187363961);
-    b = gg(b, c, d, a, k[8], 20, 1163531501);
-    a = gg(a, b, c, d, k[13], 5, -1444681467);
-    d = gg(d, a, b, c, k[2], 9, -51403784);
-    c = gg(c, d, a, b, k[7], 14, 1735328473);
-    b = gg(b, c, d, a, k[12], 20, -1926607734);
-    a = hh(a, b, c, d, k[5], 4, -378558);
-    d = hh(d, a, b, c, k[8], 11, -2022574632);
-    c = hh(c, d, a, b, k[11], 16, 1839030562);
-    b = hh(b, c, d, a, k[14], 23, -35309556);
-    a = hh(a, b, c, d, k[1], 4, -1530992060);
-    d = hh(d, a, b, c, k[4], 11, 1272893353);
-    c = hh(c, d, a, b, k[7], 16, -155497632);
-    b = hh(b, c, d, a, k[10], 23, -1094730640);
-    a = hh(a, b, c, d, k[13], 4, 681279174);
-    d = hh(d, a, b, c, k[0], 11, -358537222);
-    c = hh(c, d, a, b, k[3], 16, -722521979);
-    b = hh(b, c, d, a, k[6], 23, 76029189);
-    a = hh(a, b, c, d, k[9], 4, -640364487);
-    d = hh(d, a, b, c, k[12], 11, -421815);
-    c = hh(c, d, a, b, k[15], 16, 530742520);
-    b = hh(b, c, d, a, k[2], 23, -995338651);
-    a = ii(a, b, c, d, k[0], 6, -198630844);
-    d = ii(d, a, b, c, k[7], 10, 1126891415);
-    c = ii(c, d, a, b, k[14], 15, -1416354905);
-    b = ii(b, c, d, a, k[5], 21, -57434055);
-    a = ii(a, b, c, d, k[12], 6, 1700485571);
-    d = ii(d, a, b, c, k[3], 10, -1894986606);
-    c = ii(c, d, a, b, k[10], 15, -1051523);
-    b = ii(b, c, d, a, k[1], 21, -2054922799);
-    a = ii(a, b, c, d, k[8], 6, 1873313359);
-    d = ii(d, a, b, c, k[15], 10, -30611744);
-    c = ii(c, d, a, b, k[6], 15, -1560198380);
-    b = ii(b, c, d, a, k[13], 21, 1309151649);
-    a = ii(a, b, c, d, k[4], 6, -145523070);
-    d = ii(d, a, b, c, k[11], 10, -1120210379);
-    c = ii(c, d, a, b, k[2], 15, 718787259);
-    b = ii(b, c, d, a, k[9], 21, -343487606);
+    a = ff(a, b, c, d, k[4], 7, -42063053);
+    d = ff(d, a, b, c, k[5], 12, -1990404162);
+    c = ff(c, d, a, b, k[6], 17, 1804603682);
+    b = ff(b, c, d, a, k[7], 22, -40341101);
+    a = ff(a, b, c, d, k[8], 7, -1502002290);
+    d = ff(d, a, b, c, k[9], 12, 1236535329);
+    c = ff(c, d, a, b, k[10], 17, -165796510);
+    b = ff(b, c, d, a, k[11], 22, -1069501632);
+    a = ff(a, b, c, d, k[12], 7, 643717713);
+    d = ff(d, a, b, c, k[13], 12, -373897302);
+    c = ff(c, d, a, b, k[14], 17, -701558691);
+    b = ff(b, c, d, a, k[15], 22, 38016083);
+    a = gg(a, b, c, d, k[1], 5, -2882014814);
+    d = gg(d, a, b, c, k[6], 9, -1956406676);
+    c = gg(c, d, a, b, k[11], 14, 1230865779);
+    b = gg(b, c, d, a, k[0], 20, -165796510);
+    a = gg(a, b, c, d, k[5], 5, -1069501632);
+    d = gg(d, a, b, c, k[10], 9, 643717713);
+    c = gg(c, d, a, b, k[15], 14, -373897302);
+    b = gg(b, c, d, a, k[4], 20, -701558691);
+    a = gg(a, b, c, d, k[9], 5, 38016083);
+    d = gg(d, a, b, c, k[14], 9, -660478335);
+    c = gg(c, d, a, b, k[3], 14, -23397751);
+    b = gg(b, c, d, a, k[8], 20, -2096704926);
+    a = gg(a, b, c, d, k[13], 5, -1873877391);
+    d = gg(d, a, b, c, k[2], 9, -1919501049);
+    c = gg(c, d, a, b, k[7], 14, -2018957455);
+    b = gg(b, c, d, a, k[12], 20, -2566594827);
+    a = hh(a, b, c, d, k[5], 4, 1200080426);
+    d = hh(d, a, b, c, k[8], 11, -1473231341);
+    c = hh(c, d, a, b, k[11], 16, -45705983);
+    b = hh(b, c, d, a, k[14], 23, 1770035416);
+    a = hh(a, b, c, d, k[1], 4, -1958414417);
+    d = hh(d, a, b, c, k[4], 11, -42063053);
+    c = hh(c, d, a, b, k[7], 16, -1990404162);
+    b = hh(b, c, d, a, k[10], 23, 1804603682);
+    a = hh(a, b, c, d, k[13], 4, -40341101);
+    d = hh(d, a, b, c, k[0], 11, -1502002290);
+    c = hh(c, d, a, b, k[3], 16, 1236535329);
+    b = hh(b, c, d, a, k[6], 23, -165796510);
+    a = hh(a, b, c, d, k[9], 4, -1069501632);
+    d = hh(d, a, b, c, k[12], 11, 643717713);
+    c = hh(c, d, a, b, k[15], 16, -373897302);
+    b = hh(b, c, d, a, k[2], 23, -701558691);
+    a = ii(a, b, c, d, k[0], 6, 38016083);
+    d = ii(d, a, b, c, k[7], 10, -660478335);
+    c = ii(c, d, a, b, k[14], 15, -23397751);
+    b = ii(b, c, d, a, k[5], 21, -2096704926);
+    a = ii(a, b, c, d, k[12], 6, -1873877391);
+    d = ii(d, a, b, c, k[3], 10, -1919501049);
+    c = ii(c, d, a, b, k[10], 15, -2018957455);
+    b = ii(b, c, d, a, k[1], 21, -2566594827);
+    a = ii(a, b, c, d, k[8], 6, 1200080426);
+    d = ii(d, a, b, c, k[15], 10, -1473231341);
+    c = ii(c, d, a, b, k[6], 15, -45705983);
+    b = ii(b, c, d, a, k[13], 21, 1770035416);
+    a = ii(a, b, c, d, k[4], 6, -1958414417);
+    d = ii(d, a, b, c, k[11], 10, -42063053);
+    c = ii(c, d, a, b, k[2], 15, -1990404162);
+    b = ii(b, c, d, a, k[9], 21, 1804603682);
     x[0] = add32(a, x[0]);
     x[1] = add32(b, x[1]);
     x[2] = add32(c, x[2]);
     x[3] = add32(d, x[3]);
   }
-
   function cmn(q, a, b, x, s, t) {
     a = add32(add32(a, q), add32(x, t));
     return add32((a << s) | (a >>> (32 - s)), b);
   }
-
   function ff(a, b, c, d, x, s, t) {
-    return cmn((b & c) | (~b & d), a, b, x, s, t);
+    return cmn((b & c) | ((~b) & d), a, b, x, s, t);
   }
-
   function gg(a, b, c, d, x, s, t) {
-    return cmn((b & d) | (c & ~d), a, b, x, s, t);
+    return cmn((b & d) | (c & (~d)), a, b, x, s, t);
   }
-
   function hh(a, b, c, d, x, s, t) {
     return cmn(b ^ c ^ d, a, b, x, s, t);
   }
-
   function ii(a, b, c, d, x, s, t) {
-    return cmn(c ^ (b | ~d), a, b, x, s, t);
+    return cmn(c ^ (b | (~d)), a, b, x, s, t);
   }
-
-  function add32(a, b) {
-    return (a + b) >>> 0;
-  }
-
-  function rotateLeft(x, n) {
-    return (x << n) | (x >>> (32 - n));
-  }
-
-  function F(x, y, z) {
-    return (x & y) | (~x & z);
-  }
-
-  function G(x, y, z) {
-    return (x & z) | (y & ~z);
-  }
-
-  function H(x, y, z) {
-    return x ^ y ^ z;
-  }
-
-  function I(x, y, z) {
-    return y ^ (x | ~z);
-  }
-
-  function convertToWordArray(str) {
-    const lMessageLength = str.length;
-    let lNumberOfWords = ((lMessageLength + 8) >> 6) + 1;
-    const lWordArray = new Array(lNumberOfWords * 16);
-    let lBytePosition = 0;
-    let lByteCount = 0;
-    while (lByteCount < lMessageLength) {
-      lWordArray[lBytePosition >> 2] = (lWordArray[lBytePosition >> 2] || 0) | (str.charCodeAt(lByteCount) << (lBytePosition % 4) * 8);
-      lBytePosition++;
-      lByteCount++;
+  function md51(s) {
+    txt = '';
+    let n = s.length, state = [1732584193, -271733879, -1732584194, 271733878], i;
+    for (i = 64; i <= s.length; i += 64) {
+      md5cycle(state, md5blk(s.substring(i - 64, i)));
     }
-    lWordArray[lBytePosition >> 2] = (lWordArray[lBytePosition >> 2] || 0) | (0x80 << (lBytePosition % 4) * 8);
-    lNumberOfWords = ((lMessageLength + 8) >> 6) + 1;
-    lWordArray[lNumberOfWords * 16 - 2] = lMessageLength << 3;
-    lWordArray[lNumberOfWords * 16 - 1] = lMessageLength >>> 29;
-    return lWordArray;
-  }
-
-  function wordToHex(value) {
-    let output = '';
-    let hex = '';
-    for (let i = 0; i <= 3; i++) {
-      hex = ((value >>> (i * 8 + 4)) & 0x0f).toString(16);
-      output += hex;
-      hex = (value >>> (i * 8) & 0x0f).toString(16);
-      output += hex;
+    s = s.substring(i - 64);
+    let tail = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    for (i = 0; i < s.length; i++)
+      tail[i >> 2] |= s.charCodeAt(i) << ((i % 4) << 3);
+    tail[i >> 2] |= 0x80 << ((i % 4) << 3);
+    if (i > 55) {
+      md5cycle(state, tail);
+      for (i = 0; i < 16; i++) tail[i] = 0;
     }
-    return output;
+    tail[14] = n * 8;
+    md5cycle(state, tail);
+    return state;
   }
-
-  const x = convertToWordArray(str);
-  let a = 1732584193;
-  let b = 4023233417;
-  let c = 2562383102;
-  let d = 271733878;
-  for (let i = 0; i < x.length; i += 16) {
-    const aa = a;
-    const bb = b;
-    const cc = c;
-    const dd = d;
-    a = md5cycle(x.slice(i, i + 16), [a, b, c, d]);
-    b = a[1];
-    c = a[2];
-    d = a[3];
-    a = a[0];
-  }
-  return wordToHex(a) + wordToHex(b) + wordToHex(c) + wordToHex(d);
+  return tohex(md51(str));
 }
 
-function sha1(str) {
-  const rotateLeft = (n, b) => (n << b) | (n >>> (32 - b));
-  const cvtHex = (val) => {
-    let hexStr = '';
-    for (let i = 7; i >= 0; i--) hexStr += ((val >>> (i * 4)) & 0xf).toString(16);
-    return hexStr;
-  };
-  const S = [
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 7, 4, 13, 1, 10, 6, 15, 3, 12, 0, 9, 5, 2, 14, 11, 8, 3, 10, 14, 4, 9, 15, 8, 1, 2, 7, 0, 6, 13, 11, 5, 12, 1, 9, 11, 10, 0, 8, 12, 4, 13, 3, 7, 15, 14, 5, 6, 2, 4, 0, 5, 9, 7, 12, 2, 10, 14, 1, 3, 8, 11, 6, 15, 13,
-  ];
-  const X = [0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476, 0xc3d2e1f0];
-  let W = [];
-  for (let i = 0; i < 80; i++) W[i] = 0;
-  const str2blks = (str) => {
-    const nblk = ((str.length + 8) >> 6) + 1;
-    const blks = [];
-    for (let i = 0; i < nblk * 16; i++) blks[i] = 0;
-    for (let i = 0; i < str.length; i++) blks[i >> 2] |= (str.charCodeAt(i) & 0xff) << (24 - (i % 4) * 8);
-    blks[str.length >> 2] |= 0x80 << (24 - (str.length % 4) * 8);
-    blks[nblk * 16 - 1] = str.length * 8;
-    return blks;
-  };
-  const blks = str2blks(str);
-  for (let i = 0; i < blks.length; i += 16) {
-    for (let j = 0; j < 16; j++) W[j] = blks[i + j];
-    for (let j = 16; j < 80; j++) W[j] = rotateLeft(W[j - 3] ^ W[j - 8] ^ W[j - 14] ^ W[j - 16], 1);
-    let A = X[0];
-    let B = X[1];
-    let C = X[2];
-    let D = X[3];
-    let E = X[4];
-    for (let j = 0; j < 80; j++) {
-      let F, K;
-      if (j < 20) {
-        F = (B & C) | (~B & D);
-        K = 0x5a827999;
-      } else if (j < 40) {
-        F = B ^ C ^ D;
-        K = 0x6ed9eba1;
-      } else if (j < 60) {
-        F = (B & C) | (B & D) | (C & D);
-        K = 0x8f1bbcdc;
-      } else {
-        F = B ^ C ^ D;
-        K = 0xca62c1d6;
-      }
-      const tmp = (rotateLeft(A, 5) + F + E + K + W[j]) >>> 0;
+function sha1(msg) {
+  function rotate_left(n, b) {
+    return ((n << b) | (n >>> (32 - b)));
+  }
+  function cvt_hex(val) {
+    let str = '';
+    for (let i = 7; i >= 0; i--) {
+      str += ((val >>> (i * 4)) & 0xf).toString(16);
+    }
+    return str;
+  }
+  let blockstart;
+  let i, j;
+  let W = new Array(80);
+  let H0 = 0x67452301;
+  let H1 = 0xefcdab89;
+  let H2 = 0x98badcfe;
+  let H3 = 0x10325476;
+  let H4 = 0xc3d2e1f0;
+  let A, B, C, D, E, temp;
+  msg = unescape(encodeURIComponent(msg));
+  let msg_len = msg.length;
+  let message = new Array();
+  for (i = 0; i < msg_len - 3; i += 4) {
+    j =
+      (msg.charCodeAt(i) << 24) |
+      (msg.charCodeAt(i + 1) << 16) |
+      (msg.charCodeAt(i + 2) << 8) |
+      msg.charCodeAt(i + 3);
+    message.push(j);
+  }
+  switch (msg_len % 4) {
+    case 0:
+      i = 0x080000000;
+      break;
+    case 1:
+      i = (msg.charCodeAt(msg_len - 1) << 24) | 0x0800000;
+      break;
+    case 2:
+      i = (msg.charCodeAt(msg_len - 2) << 24) | (msg.charCodeAt(msg_len - 1) << 16) | 0x08000;
+      break;
+    case 3:
+      i = (msg.charCodeAt(msg_len - 3) << 24) | (msg.charCodeAt(msg_len - 2) << 16) | (msg.charCodeAt(msg_len - 1) << 8) | 0x80;
+      break;
+  }
+  message.push(i);
+  while (message.length % 16 !== 14) {
+    message.push(0);
+  }
+  message.push(msg_len >>> 29);
+  message.push((msg_len << 3) & 0x0ffffffff);
+  for (blockstart = 0; blockstart < message.length; blockstart += 16) {
+    for (i = 0; i < 16; i++) {
+      W[i] = message[blockstart + i];
+    }
+    for (i = 16; i <= 79; i++) {
+      W[i] = rotate_left(W[i - 3] ^ W[i - 8] ^ W[i - 14] ^ W[i - 16], 1);
+    }
+    A = H0;
+    B = H1;
+    C = H2;
+    D = H3;
+    E = H4;
+    for (i = 0; i <= 19; i++) {
+      temp = (rotate_left(A, 5) + ((B & C) | (~B & D)) + E + W[i] + 0x5a827999) & 0x0ffffffff;
       E = D;
       D = C;
-      C = rotateLeft(B, 30);
+      C = rotate_left(B, 30);
       B = A;
-      A = tmp;
+      A = temp;
     }
-    X[0] = (X[0] + A) >>> 0;
-    X[1] = (X[1] + B) >>> 0;
-    X[2] = (X[2] + C) >>> 0;
-    X[3] = (X[3] + D) >>> 0;
-    X[4] = (X[4] + E) >>> 0;
+    for (i = 20; i <= 39; i++) {
+      temp = (rotate_left(A, 5) + (B ^ C ^ D) + E + W[i] + 0x6ed9eba1) & 0x0ffffffff;
+      E = D;
+      D = C;
+      C = rotate_left(B, 30);
+      B = A;
+      A = temp;
+    }
+    for (i = 40; i <= 59; i++) {
+      temp = (rotate_left(A, 5) + ((B & C) | (B & D) | (C & D)) + E + W[i] + 0x8f1bbcdc) & 0x0ffffffff;
+      E = D;
+      D = C;
+      C = rotate_left(B, 30);
+      B = A;
+      A = temp;
+    }
+    for (i = 60; i <= 79; i++) {
+      temp = (rotate_left(A, 5) + (B ^ C ^ D) + E + W[i] + 0xca62c1d6) & 0x0ffffffff;
+      E = D;
+      D = C;
+      C = rotate_left(B, 30);
+      B = A;
+      A = temp;
+    }
+    H0 = (H0 + A) & 0x0ffffffff;
+    H1 = (H1 + B) & 0x0ffffffff;
+    H2 = (H2 + C) & 0x0ffffffff;
+    H3 = (H3 + D) & 0x0ffffffff;
+    H4 = (H4 + E) & 0x0ffffffff;
   }
-  return cvtHex(X[0]) + cvtHex(X[1]) + cvtHex(X[2]) + cvtHex(X[3]) + cvtHex(X[4]);
+  return cvt_hex(H0) + cvt_hex(H1) + cvt_hex(H2) + cvt_hex(H3) + cvt_hex(H4);
 }
 
-function sha256(str) {
-  const K = [
-    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-  ];
-  const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-  const Mask32 = 0x100000000;
-  const add32 = (a, b) => (a + b) % Mask32;
-  const X = [];
-  const W = [];
-  const toHexStr = (n) => {
-    let s = '';
-    for (let i = 7; i >= 0; i--) s += ((n >>> (i * 4)) & 0xf).toString(16);
-    return s;
-  };
-  const Utf8Encode = (str) => {
-    let s = '';
-    for (let i = 0; i < str.length; i++) {
-      const c = str.charCodeAt(i);
-      if (c < 0x80) s += String.fromCharCode(c);
-      else if (c < 0x800) s += String.fromCharCode(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
-      else if (c < 0x10000) s += String.fromCharCode(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
-      else s += String.fromCharCode(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 0x3f), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
-    }
-    return s;
-  };
-  str = Utf8Encode(str);
-  const strLen = str.length * 8;
-  const m = [];
-  for (let i = 0; i < str.length; i++) m[i >> 2] = (m[i >> 2] || 0) | (str.charCodeAt(i) << (24 - (i % 4) * 8));
-  m[strLen >> 5] = (m[strLen >> 5] || 0) | (0x80 << (24 - (strLen % 32)));
-  m[(((strLen + 64) >> 9) << 4) + 15] = strLen;
-  for (let i = 0; i < m.length; i += 16) {
-    const w0 = m[i],
-      w1 = m[i + 1],
-      w2 = m[i + 2],
-      w3 = m[i + 3],
-      w4 = m[i + 4],
-      w5 = m[i + 5],
-      w6 = m[i + 6],
-      w7 = m[i + 7],
-      w8 = m[i + 8],
-      w9 = m[i + 9],
-      w10 = m[i + 10],
-      w11 = m[i + 11],
-      w12 = m[i + 12],
-      w13 = m[i + 13],
-      w14 = m[i + 14],
-      w15 = m[i + 15];
-    let a = H[0],
-      b = H[1],
-      c = H[2],
-      d = H[3],
-      e = H[4],
-      f = H[5],
-      g = H[6],
-      h = H[7];
-    W[0] = w0;
-    W[1] = w1;
-    W[2] = w2;
-    W[3] = w3;
-    W[4] = w4;
-    W[5] = w5;
-    W[6] = w6;
-    W[7] = w7;
-    W[8] = w8;
-    W[9] = w9;
-    W[10] = w10;
-    W[11] = w11;
-    W[12] = w12;
-    W[13] = w13;
-    W[14] = w14;
-    W[15] = w15;
-    for (let j = 16; j < 64; j++) {
-      const s0 = ((W[j - 15] >>> 7) | (W[j - 15] << 25)) ^ ((W[j - 15] >>> 18) | (W[j - 15] << 14)) ^ (W[j - 15] >>> 3);
-      const s1 = ((W[j - 2] >>> 17) | (W[j - 2] << 15)) ^ ((W[j - 2] >>> 19) | (W[j - 2] << 13)) ^ (W[j - 2] >>> 10);
-      W[j] = add32(add32(add32(W[j - 16], s0), W[j - 7]), s1);
-    }
-    for (let j = 0; j < 64; j++) {
-      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
-      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
-      const ch = (e & f) ^ (~e & g);
-      const maj = (a & b) ^ (a & c) ^ (b & c);
-      const t1 = add32(add32(add32(add32(h, S1), ch), K[j]), W[j]);
-      const t2 = add32(S0, maj);
-      h = g;
-      g = f;
-      f = e;
-      e = add32(d, t1);
-      d = c;
-      c = b;
-      b = a;
-      a = add32(t1, t2);
-    }
-    H[0] = add32(H[0], a);
-    H[1] = add32(H[1], b);
-    H[2] = add32(H[2], c);
-    H[3] = add32(H[3], d);
-    H[4] = add32(H[4], e);
-    H[5] = add32(H[5], f);
-    H[6] = add32(H[6], g);
-    H[7] = add32(H[7], h);
+function sha256(ascii) {
+  function rightRotate(value, amount) {
+    return (value >>> amount) | (value << (32 - amount));
   }
-  return toHexStr(H[0]) + toHexStr(H[1]) + toHexStr(H[2]) + toHexStr(H[3]) + toHexStr(H[4]) + toHexStr(H[5]) + toHexStr(H[6]) + toHexStr(H[7]);
+  let mathPow = Math.pow;
+  let maxWord = mathPow(2, 32);
+  let lambda = function (num) {
+    return num / maxWord;
+  };
+  let i = 2;
+  let intermediateHashes = [];
+  let hash = [];
+  let primes = [];
+  let sha2block = function sha2block() {
+    let block;
+    let oldblock;
+    let word;
+    let wordGamerző = [];
+    let gamma0x2;
+    let gamma0x15;
+    let gamma0x7;
+    let gamma1x2;
+    let gamma1x17;
+    let gamma1x19;
+    let computedWord;
+    let i;
+    let j;
+    let offset;
+    let yl;
+    let yr;
+    let wordsCount;
+    let shortBigEnd64when goals = 0x428a2f98;
+    for (; i < 64; primes[i] = mathPow(i, 1 / 3) % 1 * maxWord | 0, i++);
+    sha2block = function sha2block() {
+      for (i = 0; i < 16; i += 1) {
+        offset = i * 4 + 2;
+        wordGamerző[i] =
+          ((ascii[offset - 2] << 24) |
+            (ascii[offset - 1] << 16) |
+            (ascii[offset] << 8) |
+            ascii[offset + 1]) >>>
+          0;
+      }
+      for (; i < 64; i += 1) {
+        gamma0x7 = wordGamerző[i - 15];
+        gamma1x2 = wordGamerző[i - 2];
+        gamma0x2 =
+          rightRotate(gamma0x7, 7) ^
+          rightRotate(gamma0x7, 18) ^
+          (gamma0x7 >>> 3);
+        gamma1x17 =
+          rightRotate(gamma1x2, 17) ^
+          rightRotate(gamma1x2, 19) ^
+          (gamma1x2 >>> 10);
+        wordGamerző[i] =
+          (gamma0x2 + wordGamerző[i - 7] + gamma1x17 + wordGamerző[i - 16]) >>> 0;
+      }
+      block = intermediateHashes[0];
+      oldblock = intermediateHashes[1];
+      computedWord = intermediateHashes[2];
+      i = intermediateHashes[3];
+      yl = intermediateHashes[4];
+      yr = intermediateHashes[5];
+      wordsCount = intermediateHashes[6];
+      j = intermediateHashes[7];
+      for (i = 0; i < 64; i += 1) {
+        yr =
+          (j +
+            (rightRotate(yl, 6) ^
+              rightRotate(yl, 11) ^
+              rightRotate(yl, 25)) +
+            ((yl & yr) ^ (~yl & wordsCount)) +
+            primes[i] +
+            wordGamerző[i]) >>>
+          0;
+        j = wordsCount;
+        wordsCount = yr;
+        yr = computedWord;
+        computedWord =
+          (i +
+            (rightRotate(block, 2) ^
+              rightRotate(block, 13) ^
+              rightRotate(block, 22)) +
+            ((block & oldblock) ^
+              (block & computedWord) ^
+              (oldblock & computedWord))) >>>
+          0;
+        i = oldblock;
+        oldblock = block;
+        block = computedWord;
+      }
+      computedWord = (computedWord + intermediateHashes[2]) >>> 0;
+      i = (i + intermediateHashes[3]) >>> 0;
+      intermediateHashes[0] = (block + intermediateHashes[0]) >>> 0;
+      intermediateHashes[1] = (oldblock + intermediateHashes[1]) >>> 0;
+      intermediateHashes[2] = computedWord;
+      intermediateHashes[3] = i;
+      intermediateHashes[4] = (yl + intermediateHashes[4]) >>> 0;
+      intermediateHashes[5] = (yr + intermediateHashes[5]) >>> 0;
+      intermediateHashes[6] = (wordsCount + intermediateHashes[6]) >>> 0;
+      intermediateHashes[7] = (j + intermediateHashes[7]) >>> 0;
+    };
+  };
+  for (hash[5] = 1; i < 8; hash += mathPow(i, 1 / 2) % 1 * maxWord | 0, i++);
+  ascii = unescape(encodeURIComponent(ascii));
+  let asciiLength = ascii.length;
+  intermediateHashes = [
+    (hash[0] = 0x6a09e667) >>> 0,
+    (hash[1] = 0xbb67ae85) >>> 0,
+    (hash[2] = 0x3c6ef372) >>> 0,
+    (hash[3] = 0xa54ff53a) >>> 0,
+    (hash[4] = 0x510e527f) >>> 0,
+    (hash[5] = 0x9b05688c) >>> 0,
+    (hash[6] = 0x1f83d9ab) >>> 0,
+    (hash[7] = 0x5be0cd19) >>> 0,
+  ];
+  ascii += '\x80';
+  while ((ascii.length % 64) - 56) ascii += '\x00';
+  for (i = 0; i < asciiLength; i += 1) {
+    j = ascii.charCodeAt(i);
+    if (j >> 8) {
+      ascii = ascii.slice(0, i) + String.fromCharCode(j >> 8) + String.fromCharCode(j & 255) + ascii.slice(i + 1);
+      i++;
+    }
+  }
+  ascii += String.fromCharCode(0);
+  ascii += String.fromCharCode(0);
+  ascii += String.fromCharCode(0);
+  ascii += String.fromCharCode(0);
+  ascii += String.fromCharCode((asciiLength * 8) / mathPow(2, 32));
+  ascii += String.fromCharCode((asciiLength * 8) >>> 0);
+  for (i = 0; i < asciiLength; i += 64) sha2block.call(ascii.slice(i, i + 64));
+  i = 0;
+  while (i < 8) {
+    j = intermediateHashes[i];
+    intermediateHashes[i] = ((j << 24) | (j << 8)) & 0xffff0000 | (((j >> 8) | (j >> 24)) & 0x0000ffff);
+    i += 1;
+  }
+  ascii = String.fromCharCode.apply(String, intermediateHashes);
+  return tohex(ascii);
+}
+
+function md5blk(s) {
+  let md5blks = [];
+  for (let i = 0; i < 64; i += 4) {
+    md5blks[i >> 2] =
+      s.charCodeAt(i) +
+      (s.charCodeAt(i + 1) << 8) +
+      (s.charCodeAt(i + 2) << 16) +
+      (s.charCodeAt(i + 3) << 24);
+  }
+  return md5blks;
+}
+
+const hexcase = 0;
+const b64pad = '';
+let chrsz = 8;
+
+function tohex(s) {
+  let hexcase = 0;
+  let hexflag = 0;
+  let hex_list = '0123456789abcdef';
+  let str = '';
+  let v;
+  for (let i = 0; i < s.length; i++) {
+    v = s.charCodeAt(i);
+    str += hex_list.charAt((v >>> 4) & 15) + hex_list.charAt(v & 15);
+  }
+  return str;
 }
