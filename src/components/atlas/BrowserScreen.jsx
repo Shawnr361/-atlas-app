@@ -1,7 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ArrowLeft, ArrowRight, RotateCw, Lock, Search, GripVertical, Globe, ExternalLink } from 'lucide-react';
-import { base44 } from '@/api/base44Client';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { useSmoothDrag } from '@/hooks/useSmoothDrag';
 
@@ -54,11 +53,19 @@ export default function BrowserScreen({ url, label, onClose }) {
     setProxyHtml(null);
     setProxyFailed(false);
     try {
-      const res = await base44.functions.invoke('atlasProxy', { url: targetUrl });
-      if (res.data && res.data.success && res.data.html) {
-        setProxyHtml(res.data.html);
+      const res = await fetch('/api/integrations', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'proxy',
+          url: targetUrl,
+        }),
+      });
+      const data = await res.json();
+      if (data?.success && data?.html) {
+        setProxyHtml(data.html);
         setLoading(false);
-      } else if (res.data && res.data.redirect) {
+      } else if (data?.redirect) {
         setProxyFailed(true);
         setLoading(false);
       } else {

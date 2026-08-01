@@ -1,75 +1,28 @@
 /**
- * ATLAS Researcher Engine
+ * ATLAS Researcher Engine — Background research system.
  *
- * A continuous self-improvement system that uses internet research to
- * learn about every aspect of ATLAS's build — nanobot displays, response
- * quality, visual rendering, memory systems, sensory awareness, etc.
- *
- * The researcher periodically picks an aspect, searches the internet for
- * the latest techniques and best practices, and stores the findings as
- * KnowledgeNode entries. This makes ATLAS sharper and more intelligent
- * with every research cycle.
- *
- * Research aspects:
- *   - Nanobot 3D display techniques
- *   - Conversational response quality
- *   - Three.js visual rendering optimization
- *   - Memory & learning systems
- *   - Sensory awareness & ambient intelligence
- *   - Self-evolution & autonomous improvement
- *   - Creative visualization & generative patterns
- *   - Pipeline optimization & latency reduction
+ * Continuously researches cutting-edge topics to improve ATLAS's knowledge
+ * and identify new techniques for the modules and engines. Runs on a schedule
+ * and stores findings as KnowledgeNode entities.
  */
+
 import { base44 } from '@/api/base44Client';
 
-const RESEARCH_ASPECTS = [
-  {
-    id: 'nanobot_display',
-    label: 'Nanobot 3D Display Techniques',
-    query: 'latest techniques for 3D nanobot swarm visualizations using Three.js particle systems and procedural geometry in 2025-2026',
-  },
-  {
-    id: 'response_quality',
-    label: 'Conversational AI Response Quality',
-    query: 'best practices for improving conversational AI response quality natural language generation and personality consistency 2025',
-  },
-  {
-    id: 'visual_rendering',
-    label: 'Three.js Rendering Optimization',
-    query: 'Three.js WebGL performance optimization shader techniques and real-time rendering improvements 2025 2026',
-  },
-  {
-    id: 'memory_system',
-    label: 'AI Memory & Learning Systems',
-    query: 'AI memory systems persistent learning knowledge graphs and contextual recall techniques 2025',
-  },
-  {
-    id: 'sensory_awareness',
-    label: 'Ambient Intelligence & Sensing',
-    query: 'ambient intelligence environmental sensing device APIs and context-aware computing techniques 2025',
-  },
-  {
-    id: 'self_evolution',
-    label: 'Self-Evolving AI Systems',
-    query: 'self-improving AI systems autonomous optimization evolutionary algorithms and meta-learning 2025 2026',
-  },
-  {
-    id: 'creative_visualization',
-    label: 'Generative 3D Art & Patterns',
-    query: 'generative 3D art procedural geometry creative pattern generation and computational aesthetics 2025',
-  },
-  {
-    id: 'pipeline_optimization',
-    label: 'Response Pipeline Architecture',
-    query: 'AI response pipeline architecture parallel processing latency reduction and real-time system design 2025',
-  },
-];
-
+const STORAGE_KEY = 'atlas_researcher_state';
+const RESEARCH_COOLDOWN = 90 * 60 * 1000; // 90 minutes between full cycles
 let researchInterval = null;
 let lastResearchTime = 0;
-let currentAspectIndex = 0;
-const RESEARCH_COOLDOWN = 90 * 60 * 1000; // 90 minutes between cycles
-const STORAGE_KEY = 'atlas_researcher_state';
+
+const RESEARCH_ASPECTS = [
+  { id: 'display', label: 'Nanobot 3D Display Techniques', query: 'latest techniques for 3D visualization and nanobot animation in 2025' },
+  { id: 'ai', label: 'Conversational AI Response Quality', query: 'best practices for improving conversational AI response quality and coherence' },
+  { id: 'rendering', label: 'Three.js Rendering Optimization', query: 'Three.js optimization techniques and performance best practices' },
+  { id: 'memory', label: 'AI Memory & Learning Systems', query: 'AI memory systems and machine learning approaches for conversational agents' },
+  { id: 'sensing', label: 'Ambient Intelligence & Sensing', query: 'ambient intelligence technologies and sensor integration patterns' },
+  { id: 'evolution', label: 'Self-Evolving AI Systems', query: 'self-improving AI systems and continuous learning frameworks' },
+  { id: 'generative', label: 'Generative 3D Art & Patterns', query: 'generative art techniques and procedural 3D content creation' },
+  { id: 'pipeline', label: 'Response Pipeline Architecture', query: 'AI response pipeline architectures and processing flow optimization' },
+];
 
 function loadState() {
   try {
@@ -121,17 +74,22 @@ export async function triggerResearch(aspectId) {
   if (!aspect) return null;
 
   try {
-    const res = await base44.functions.invoke('atlasResearcher', {
-      aspect: aspect.label,
-      query: aspect.query,
+    const res = await fetch('/api/tools', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'research',
+        query: aspect.query,
+      }),
     });
 
+    const data = await res.json();
     state.lastTime = Date.now();
     state.totalRuns = (state.totalRuns || 0) + 1;
     saveState(state);
     lastResearchTime = state.lastTime;
 
-    return res.data;
+    return data;
   } catch (e) {
     console.error('[RESEARCHER] Research failed:', e?.message || e);
     return null;

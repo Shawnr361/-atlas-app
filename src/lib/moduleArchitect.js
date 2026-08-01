@@ -51,20 +51,32 @@ export function detectModuleArchitectIntent(text) {
 
 // === Invoke the Module Architect backend function ===
 export async function invokeModuleArchitect(capabilityGap, userInput) {
-  const res = await base44.functions.invoke('atlasModuleArchitect', {
-    capability_gap: capabilityGap,
-    user_request: userInput || capabilityGap,
+  const res = await fetch('/api/atlas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'module-architect',
+      capability_gap: capabilityGap,
+      user_request: userInput || capabilityGap,
+    }),
   });
-  return res.data;
+  const data = await res.json();
+  return data;
 }
 
 // === Apply an approved module — writes code to codebase via GitHub ===
 export async function applyModule(mod) {
-  const res = await base44.functions.invoke('atlasApplyModule', {
-    id: mod?.id,
-    file_path: mod?.file_path,
-    source_code: mod?.source_code,
-    name: mod?.name,
+  const res = await fetch('/api/atlas', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      action: 'apply-module',
+      id: mod?.id,
+      file_path: mod?.file_path,
+      source_code: mod?.source_code,
+      name: mod?.name,
+    }),
   });
-  return res.data;
+  const data = await res.json();
+  return data;
 }
