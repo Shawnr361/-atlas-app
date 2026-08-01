@@ -11,8 +11,7 @@ import { detectVizType } from '@/lib/vizDetector';
 import { detectSimIntent } from '@/lib/simEngine';
 import { analyzeForNanotech, detectAtlasSelfSubject } from '@/lib/nanotechEngine';
 import { detectSettingsCommand, detectSettingChange, detectActionCommand } from '@/lib/settingsCommands';
-import { localSimpleResponse, localAsyncSimpleResponse, localLLMResponse, needsInternetSearch, localInternetResponse } from '@/lib/localFallback';
-import { loadBrainContext, recordMemory } from '@/lib/atlasBrain';
+import { loadBrainContext, recordMemory, localSimpleResponse, localAsyncSimpleResponse, localLLMResponse, needsInternetSearch, localInternetResponse } from '@/lib/atlasBrain';
 
 import { detectBusinessIntent, handleBusinessQuery } from '@/lib/biEngine';
 import ErrorLogPanel from '@/components/atlas/ErrorLogPanel';
