@@ -74,11 +74,10 @@ export async function triggerResearch(aspectId) {
   if (!aspect) return null;
 
   try {
-    const res = await fetch('/api/tools', {
+    const res = await fetch('/api/tools?action=research', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        action: 'research',
         query: aspect.query,
       }),
     });

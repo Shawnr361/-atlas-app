@@ -1,3 +1,11 @@
+import {
+  localSimpleResponse as atlasLocalSimpleResponse,
+  localAsyncSimpleResponse as atlasLocalAsyncSimpleResponse,
+  localLLMResponse as atlasLocalLLMResponse,
+  localInternetResponse as atlasLocalInternetResponse,
+  needsInternetSearch as atlasNeedsInternetSearch,
+} from '@/lib/atlasBrain';
+
 /**
  * Local fallback responses when the server is unreachable.
  * These are used in PersistentOrb when API calls fail.
@@ -17,7 +25,8 @@ export const localResponses = {
 
 export async function withFallback(action, request, fallback = null) {
   try {
-    const res = await fetch('/api/' + (action.includes('-') ? (action.startsWith('net') || action.startsWith('scan') || action.includes('fetch') ? 'tools' : 'atlas') : 'atlas'), {
+    const endpoint = action.startsWith('net') || action.startsWith('scan') || action.includes('fetch') ? 'tools' : 'atlas';
+    const res = await fetch(`/api/${endpoint}?action=${encodeURIComponent(action)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(request),
@@ -27,3 +36,9 @@ export async function withFallback(action, request, fallback = null) {
     return { success: false, error: fallback || localResponses[action] || 'Server unreachable.' };
   }
 }
+
+export const localSimpleResponse = atlasLocalSimpleResponse;
+export const localAsyncSimpleResponse = atlasLocalAsyncSimpleResponse;
+export const localLLMResponse = atlasLocalLLMResponse;
+export const localInternetResponse = atlasLocalInternetResponse;
+export const needsInternetSearch = atlasNeedsInternetSearch;

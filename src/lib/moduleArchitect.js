@@ -51,11 +51,10 @@ export function detectModuleArchitectIntent(text) {
 
 // === Invoke the Module Architect backend function ===
 export async function invokeModuleArchitect(capabilityGap, userInput) {
-  const res = await fetch('/api/atlas', {
+  const res = await fetch('/api/atlas?action=module-architect', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      action: 'module-architect',
       capability_gap: capabilityGap,
       user_request: userInput || capabilityGap,
     }),
@@ -66,11 +65,10 @@ export async function invokeModuleArchitect(capabilityGap, userInput) {
 
 // === Apply an approved module — writes code to codebase via GitHub ===
 export async function applyModule(mod) {
-  const res = await fetch('/api/atlas', {
+  const res = await fetch('/api/atlas?action=apply-module', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      action: 'apply-module',
       id: mod?.id,
       file_path: mod?.file_path,
       source_code: mod?.source_code,

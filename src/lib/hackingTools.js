@@ -36,43 +36,128 @@ export function jwtDecode(token) {
 // === SERVER-SIDE TOOLS (use /api/tools) ===
 
 export async function dnsLookup(host) {
-  const res = await fetch('/api/tools', {
+  const res = await fetch('/api/tools?action=net-recon', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'net-recon', 'action': 'dns_lookup', target: host }),
+    body: JSON.stringify({ action: 'dns_lookup', target: host }),
   });
   const data = await res.json();
   return data.success ? data.report : null;
 }
 
 export async function portScan(host) {
-  const res = await fetch('/api/tools', {
+  const res = await fetch('/api/tools?action=net-recon', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'net-recon', 'action': 'port_scan', target: host }),
+    body: JSON.stringify({ action: 'port_scan', target: host }),
   });
   const data = await res.json();
   return data.success ? data : null;
 }
 
 export async function securityHeaders(url) {
-  const res = await fetch('/api/tools', {
+  const res = await fetch('/api/tools?action=net-recon', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'net-recon', action: 'security_headers', target: url }),
+    body: JSON.stringify({ action: 'security_headers', target: url }),
   });
   const data = await res.json();
   return data.success ? data.report : null;
 }
 
 export async function vulnerabilityScan(url) {
-  const res = await fetch('/api/tools', {
+  const res = await fetch('/api/tools?action=net-recon', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'net-recon', action: 'vulnerability_scan', target: url }),
+    body: JSON.stringify({ action: 'vulnerability_scan', target: url }),
   });
   const data = await res.json();
   return data.success ? data.report : null;
+}
+
+export function detectHackingTool(text) {
+  if (!text || typeof text !== 'string') return null;
+  if (/\b(md5|sha-?1|sha-?256|hash)\b/i.test(text)) return 'hash';
+  if (/\bbase64\b.*\bdecode\b|\bdecode\b.*\bbase64\b/i.test(text)) return 'base64-decode';
+  if (/\bbase64\b/i.test(text)) return 'base64-encode';
+  if (/\bjwt\b.*\bdecode\b|\bdecode\b.*\bjwt\b/i.test(text)) return 'jwt-decode';
+  if (/\b(port|scan)\b/i.test(text)) return 'port-scan';
+  if (/\bsecurity headers?|hsts|csp|x-frame-options\b/i.test(text)) return 'security-headers';
+  if (/\bvulnerability|exposure|x-powered-by\b/i.test(text)) return 'vulnerability-scan';
+  if (/\bdns|whois|ip\b/i.test(text)) return 'dns-lookup';
+  return null;
+}
+
+export async function executeHackingTool(text, tool, onStep) {
+  const value = String(text || '');
+  const targetMatch = value.match(/https?:\/\/[^\s]+|[a-z0-9.-]+\.[a-z]{2,}/i);
+  const target = targetMatch ? targetMatch[0] : value.trim();
+
+  if (tool === 'hash') {
+    const algo = /\bmd5\b/i.test(value) ? 'MD5' : /\bsha-?1\b/i.test(value) ? 'SHA-1' : 'SHA-256';
+    const hashed = hash(value, algo);
+    return {
+      response: `${algo} hash generated.`,
+      content: { type: 'text', content: hashed, caption: `${algo} hash` },
+    };
+  }
+
+  if (tool === 'base64-encode') {
+    const encoded = base64Encode(value);
+    return {
+      response: 'Base64 encoding complete.',
+      content: { type: 'text', content: encoded, caption: 'Base64 encoded' },
+    };
+  }
+
+  if (tool === 'base64-decode') {
+    const decoded = base64Decode(value);
+    return {
+      response: 'Base64 decoding complete.',
+      content: { type: 'text', content: decoded, caption: 'Base64 decoded' },
+    };
+  }
+
+  if (tool === 'jwt-decode') {
+    const token = value.split(/\s+/).find((part) => part.split('.').length === 3) || value;
+    const decoded = jwtDecode(token);
+    return {
+      response: decoded ? 'JWT decoded.' : 'Unable to decode JWT.',
+      content: { type: 'text', content: decoded ? JSON.stringify(decoded, null, 2) : 'Invalid JWT token.', caption: 'JWT decode' },
+    };
+  }
+
+  if (!target) return null;
+
+  if (tool === 'dns-lookup') {
+    onStep?.('Running DNS lookup...');
+    const report = await dnsLookup(target);
+    if (!report) return null;
+    return { response: 'DNS lookup complete.', content: { type: 'text', content: report, caption: 'DNS lookup' } };
+  }
+
+  if (tool === 'port-scan') {
+    onStep?.('Running port scan...');
+    const data = await portScan(target);
+    if (!data) return null;
+    return { response: data.summary || 'Port scan complete.', content: { type: 'text', content: data.report || '', caption: 'Port scan' } };
+  }
+
+  if (tool === 'security-headers') {
+    onStep?.('Checking security headers...');
+    const report = await securityHeaders(target);
+    if (!report) return null;
+    return { response: 'Security header check complete.', content: { type: 'text', content: report, caption: 'Security headers' } };
+  }
+
+  if (tool === 'vulnerability-scan') {
+    onStep?.('Running vulnerability exposure check...');
+    const report = await vulnerabilityScan(target);
+    if (!report) return null;
+    return { response: 'Vulnerability exposure check complete.', content: { type: 'text', content: report, caption: 'Vulnerability scan' } };
+  }
+
+  return null;
 }
 
 // === CRYPTO HELPERS (client-side) ===

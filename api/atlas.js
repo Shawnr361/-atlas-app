@@ -9,8 +9,11 @@ src/components/atlas/SettingsPanel.jsx (settings UI).`;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'POST only' });
-  
-  const { action, ...payload } = req.body || {};
+
+  const body = req.body || {};
+  const queryAction = typeof req.query?.action === 'string' ? req.query.action : null;
+  const action = queryAction || body.action;
+  const { action: _ignoredAction, ...payload } = body;
 
   try {
     switch (action) {
@@ -43,7 +46,7 @@ async function handleSelfEdit(payload, res) {
   const proposal = await llmJSON([
     {
       role: 'system',
-      content: `You are ATLAS reflecting on a limitation you just hit. Propose ONE concrete self-edit to fix it. Respond ONLY as JSON: {"target_file":"src/...","title":"...","description":"...",[...]}`,
+      content: `You are ATLAS reflecting on a limitation you just hit. Propose ONE concrete self-edit to fix it. Respond ONLY as JSON: {"target_file":"src/...","title":"...","description":"...","expected_benefit":"...","risk_assessment":"...","category":"..."}`,
     },
     { role: 'user', content: `Limitation: ${limitation}\nUser said: ${user_input}\nWhat I said back (that fell short): ${failed_response || ''}` },
   ]);
@@ -56,7 +59,7 @@ async function handleModuleArchitect(payload, res) {
     [
       {
         role: 'system',
-        content: `You are ATLAS's module architect. Design ONE new self-contained JS module under src/lib/ to fill a capability gap in a Vite + React app. Respond ONLY as JSON: {"name":"...","type":"module",[...]}`,
+        content: `You are ATLAS's module architect. Design ONE new self-contained JS module under src/lib/ to fill a capability gap in a Vite + React app. Respond ONLY as JSON: {"name":"...","type":"engine|tool|integration","file_path":"src/lib/....js","source_code":"<full file contents>","description":"...","expected_benefit":"..."}`,
       },
       { role: 'user', content: `Capability gap: ${capability_gap}\nContext: ${user_request || ''}` },
     ],
@@ -99,7 +102,7 @@ async function handleCodeEdit(payload, res) {
     const picked = await llmJSON([
       {
         role: 'system',
-        content: `You are ATLAS's self-editing planner. Given a change request, pick ONE most likely source file path to edit. ${REPO_HINTS}\nRespond ONLY as JSON: {"target_file":"src/...","title":"...",[...]}`,
+        content: `You are ATLAS's self-editing planner. Given a change request, pick ONE most likely source file path to edit. ${REPO_HINTS}\nRespond ONLY as JSON: {"target_file":"src/...","title":"...","description":"...","expected_benefit":"...","risk_assessment":"...","category":"..."}`,
       },
       { role: 'user', content: user_request || '' },
     ]);
@@ -114,7 +117,7 @@ async function handleCodeEdit(payload, res) {
       [
         {
           role: 'system',
-          content: `You are ATLAS's self-editing engine. You get the FULL current contents of ${target_file} and a change request. Return the COMPLETE new file contents with the change applied. Respond ONLY as JSON: {"proposed_code":"...","summary":"...",[...]}`,
+          content: `You are ATLAS's self-editing engine. You get the FULL current contents of ${target_file} and a change request. Return the COMPLETE new file contents with the change applied — the whole file, not a snippet or diff notation. Respond ONLY as JSON: {"proposed_code":"<full new file contents>","summary":"<1-2 sentence summary>"}`,
         },
         {
           role: 'user',
@@ -147,7 +150,7 @@ async function handleCodebaseFix(payload, res) {
     [
       {
         role: 'system',
-        content: `You are ATLAS fixing a flagged codebase issue. Return the COMPLETE fixed file contents (or a minimal safe fix if the source wasn't available). Respond ONLY as JSON: {"proposed_code":"...","summary":"...",[...]}`,
+        content: `You are ATLAS fixing a flagged codebase issue. Return the COMPLETE fixed file contents (or a minimal safe fix if the source wasn't available). Respond ONLY as JSON: {"proposed_code":"<full file>","title":"...","description":"...","expected_benefit":"...","risk_assessment":"..."}`,
       },
       {
         role: 'user',
