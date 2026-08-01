@@ -1,48 +1,68 @@
-import { createHmac, timingSafeEqual } from 'crypto';
-
-const SECRET = process.env.ATLAS_GATE_SECRET || 'dev-secret-change-me';
-const PASSCODE = process.env.ATLAS_PASSCODE || '';
-const TTL_MS = 1000 * 60 * 60 * 24 * 30;
-
-const b64 = (b) => b.toString('base64url');
-const sign = (payload) => {
-  const body = b64(Buffer.from(JSON.stringify(payload), 'utf8'));
-  const sig = b64(createHmac('sha256', SECRET).update(body).digest());
-  return body + '.' + sig;
-};
-const verify = (token) => {
-  try {
-    const [body, sig] = String(token || '').split('.');
-    if (!body || !sig) return null;
-    const expect = createHmac('sha256', SECRET).update(body).digest();
-    const a = Buffer.from(sig, 'base64url'), e = Buffer.from(b64(expect));
-    if (a.length !== e.length || !timingSafeEqual(a, e)) return null;
-    const p = JSON.parse(Buffer.from(body, 'base64url').toString('utf8'));
-    return p && p.exp && Date.now() <= p.exp ? p : null;
-  } catch { return null; }
-};
-const safeEq = (x, y) => {
-  const a = Buffer.from(String(x)), b = Buffer.from(String(y));
-  return a.length === b.length && timingSafeEqual(a, b);
-};
-const readBody = (req) => new Promise((res) => {
-  if (req.body && typeof req.body === 'object') return res(req.body);
-  let d = ''; req.on('data', (c) => (d += c));
-  req.on('end', () => { try { res(JSON.parse(d || '{}')); } catch { res({}); } });
-  req.on('error', () => res({}));
-});
+import { verifyEngine } from './_lib/verify.js';
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'content-type');
-  if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'method' });
-  const body = await readBody(req);
+  if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'POST only' });
+  
+  const { action, ...payload } = req.body || {};
 
-  if (body.token) return res.json({ ok: !!verify(body.token) });
+  try {
+    switch (action) {
+      case 'check':
+        return await handleCheck(payload, res);
+      case 'validate':
+        return await handleValidate(payload, res);
+      default:
+        return res.status(400).json({ success: false, error: `Unknown action: ${action}` });
+    }
+  } catch (e) {
+    return res.status(200).json({ success: false, error: e.message || String(e) });
+  }
+}
 
-  if (!PASSCODE) return res.status(500).json({ ok: false, error: 'ATLAS_PASSCODE not set on Vercel' });
-  if (!safeEq(body.code || '', PASSCODE)) return res.status(401).json({ ok: false, error: 'wrong key' });
-  return res.json({ ok: true, token: sign({ iat: Date.now(), exp: Date.now() + TTL_MS }) });
+async function handleCheck(payload, res) {
+  const { code, context } = payload;
+  if (!code) return res.status(200).json({ success: false, error: 'code is required.' });
+  
+  const result = await verifyEngine({
+    code,
+    context: context || 'general',
+  });
+
+  return res.status(200).json({ success: true, verification: result });
+}
+
+async function handleValidate(payload, res) {
+  const { input, type } = payload;
+  if (!input) return res.status(200).json({ success: false, error: 'input is required.' });
+
+  const validTypes = ['email', 'url', 'json', 'code'];
+  const validateType = type && validTypes.includes(type) ? type : 'code';
+
+  let valid = false;
+  let error = null;
+
+  try {
+    if (validateType === 'email') {
+      valid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input);
+      if (!valid) error = 'Invalid email format.';
+    } else if (validateType === 'url') {
+      new URL(input);
+      valid = true;
+    } else if (validateType === 'json') {
+      JSON.parse(input);
+      valid = true;
+    } else if (validateType === 'code') {
+      valid = true; // Basic syntax validation would go here
+    }
+  } catch (e) {
+    valid = false;
+    error = e.message;
+  }
+
+  return res.status(200).json({
+    success: true,
+    type: validateType,
+    valid,
+    error: error || null,
+  });
 }
