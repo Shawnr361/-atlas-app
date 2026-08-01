@@ -2,8 +2,11 @@ import { llm } from './_lib/llm.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'POST only' });
-  
-  const { action, ...payload } = req.body || {};
+
+  const body = req.body || {};
+  const queryAction = typeof req.query?.action === 'string' ? req.query.action : null;
+  const action = queryAction || body.action;
+  const { action: _ignoredAction, ...payload } = body;
 
   try {
     switch (action) {

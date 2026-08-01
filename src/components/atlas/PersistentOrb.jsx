@@ -76,6 +76,24 @@ import { detectSkillIntent, learnSkill, generateSkill, implementSkill, executeSk
 
 const DEV_MODE = new URLSearchParams(window.location.search).get('debug') === 'viz';
 
+async function invokeAtlas(action, payload = {}) {
+  const res = await fetch(`/api/atlas?action=${encodeURIComponent(action)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+async function invokeIntegrations(action, payload = {}) {
+  const res = await fetch(`/api/integrations?action=${encodeURIComponent(action)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
 export default function PersistentOrb() {
   const [active, setActive] = useState(true);
   const [hovered, setHovered] = useState(false);
@@ -361,12 +379,11 @@ export default function PersistentOrb() {
       // the proposal record already exists from atlasCodeEdit phase 2.
       // If it came from limitation detection, create the proposal first.
       if (!proposalId && codeProposal?.source !== 'codebase_scan' && codeProposal?.source !== 'pending_proposal' && codeProposal?.source !== 'code_snippet') {
-        const res = await base44.functions.invoke('atlasSelfEdit', {
+        const data = await invokeAtlas('self-edit', {
           limitation: codeProposal.limitation,
           user_input: codeProposal.userInput,
           failed_response: codeProposal.failedResponse,
         });
-        const data = res.data;
         if (data?.success && data?.proposal) {
           proposalId = data.proposal.id;
         }
@@ -374,14 +391,14 @@ export default function PersistentOrb() {
 
       // === SAVE the approved code change ===
       if (proposalId) {
-        const applyRes = await base44.functions.invoke('atlasApplyCodeEdit', {
+        const applyData = await invokeAtlas('apply-code-edit', {
           proposal_id: proposalId,
           target_file: targetFile,
           existing_code: existingCode,
           proposed_code: proposedCode,
         });
-        if (!applyRes.data?.success) {
-          throw new Error(applyRes.data?.error || 'Apply failed');
+        if (!applyData?.success) {
+          throw new Error(applyData?.error || 'Apply failed');
         }
 
         // === GENESIS ENGINE — ATLAS writes her own code to GitHub ===
@@ -391,16 +408,16 @@ export default function PersistentOrb() {
         let commitUrl = null;
         let genesisError = null;
         try {
-          const genesisRes = await base44.functions.invoke('atlasGenesisWrite', {
+          const genesisData = await invokeAtlas('genesis-write', {
             proposal_id: proposalId,
             target_file: targetFile,
             proposed_code: proposedCode,
           });
-          if (genesisRes.data?.success && genesisRes.data?.commit_url) {
+          if (genesisData?.success && genesisData?.commit_url) {
             genesisCommitted = true;
-            commitUrl = genesisRes.data.commit_url;
+            commitUrl = genesisData.commit_url;
           } else {
-            genesisError = genesisRes.data?.error || 'No commit URL returned';
+            genesisError = genesisData?.error || 'No commit URL returned';
           }
         } catch (genesisErr) {
           genesisError = genesisErr?.response?.data?.error || genesisErr?.message || 'Genesis function failed';
@@ -450,14 +467,14 @@ export default function PersistentOrb() {
       const proposedCode = item.proposed_code || '';
 
       if (proposalId) {
-        const applyRes = await base44.functions.invoke('atlasApplyCodeEdit', {
+        const applyData = await invokeAtlas('apply-code-edit', {
           proposal_id: proposalId,
           target_file: targetFile,
           existing_code: existingCode,
           proposed_code: proposedCode,
         });
-        if (!applyRes.data?.success) {
-          throw new Error(applyRes.data?.error || 'Apply failed');
+        if (!applyData?.success) {
+          throw new Error(applyData?.error || 'Apply failed');
         }
 
         // === GENESIS ENGINE — ATLAS writes her own code to GitHub ===
@@ -467,16 +484,16 @@ export default function PersistentOrb() {
         let commitUrl = null;
         let genesisError = null;
         try {
-          const genesisRes = await base44.functions.invoke('atlasGenesisWrite', {
+          const genesisData = await invokeAtlas('genesis-write', {
             proposal_id: proposalId,
             target_file: targetFile,
             proposed_code: proposedCode,
           });
-          if (genesisRes.data?.success && genesisRes.data?.commit_url) {
+          if (genesisData?.success && genesisData?.commit_url) {
             genesisCommitted = true;
-            commitUrl = genesisRes.data.commit_url;
+            commitUrl = genesisData.commit_url;
           } else {
-            genesisError = genesisRes.data?.error || 'No commit URL returned';
+            genesisError = genesisData?.error || 'No commit URL returned';
           }
         } catch (genesisErr) {
           genesisError = genesisErr?.response?.data?.error || genesisErr?.message || 'Genesis function failed';
@@ -562,22 +579,22 @@ export default function PersistentOrb() {
 
         if (!proposalId) { results.push({ title: item.title, ok: false }); continue; }
 
-        const applyRes = await base44.functions.invoke('atlasApplyCodeEdit', {
+        const applyData = await invokeAtlas('apply-code-edit', {
           proposal_id: proposalId,
           target_file: targetFile,
           existing_code: existingCode,
           proposed_code: proposedCode,
         });
-        if (!applyRes.data?.success) { results.push({ title: item.title, ok: false }); continue; }
+        if (!applyData?.success) { results.push({ title: item.title, ok: false }); continue; }
 
         let committed = false;
         try {
-          const genesisRes = await base44.functions.invoke('atlasGenesisWrite', {
+          const genesisData = await invokeAtlas('genesis-write', {
             proposal_id: proposalId,
             target_file: targetFile,
             proposed_code: proposedCode,
           });
-          committed = genesisRes.data?.success && genesisRes.data?.commit_url;
+          committed = genesisData?.success && genesisData?.commit_url;
         } catch {}
 
         // Mark as Applied in the evolution proposal
@@ -1585,8 +1602,8 @@ export default function PersistentOrb() {
 
       // Atlas bridge backend function
       stages.push(
-        base44.functions.invoke('atlasBridge', { message: text })
-          .then(r => r.data?.response ? { text: r.data.response } : null)
+        invokeIntegrations('bridge', { message: text })
+          .then((data) => data?.response ? { text: data.response } : null)
           .catch(() => null)
       );
 
@@ -1776,12 +1793,12 @@ export default function PersistentOrb() {
       const editRequest = `Fix limitation: ${limitationCtx}. Original user request: ${text}`;
 
       // Phase 1: Select the target file
-      base44.functions.invoke('atlasCodeEdit', {
+      invokeAtlas('code-edit', {
         mode: 'select',
         user_request: editRequest,
       })
         .then(async (selectRes) => {
-          const selectData = selectRes.data;
+          const selectData = selectRes;
           if (!selectData?.success) {
             setThinkingSteps([]);
             return;
@@ -1794,7 +1811,7 @@ export default function PersistentOrb() {
           const realSource = await getSourceFile(targetFile);
 
           // Phase 3: Generate diff against real source
-          const diffRes = await base44.functions.invoke('atlasCodeEdit', {
+          const diffRes = await invokeAtlas('code-edit', {
             mode: 'diff',
             user_request: editRequest,
             target_file: targetFile,
@@ -1806,7 +1823,7 @@ export default function PersistentOrb() {
             category: selectData.category,
           });
 
-          const diffData = diffRes.data;
+          const diffData = diffRes;
           if (diffData?.success) {
             setThinkingSteps([]);
             setCodeProposal({

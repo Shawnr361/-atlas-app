@@ -81,11 +81,10 @@ function executeMathTool(text, onStep) {
 async function executeResearchTool(text, onStep) {
   onStep?.('Researching...');
   try {
-    const res = await fetch('/api/tools', {
+    const res = await fetch('/api/tools?action=research', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        action: 'research',
         query: text,
       }),
     });
@@ -133,12 +132,11 @@ async function executeNetReconTool(text, onStep) {
     if (/vulnerability|expose/i.test(text)) action = 'vulnerability_scan';
     if (/dns|whois|ip/i.test(text)) action = 'dns_lookup';
 
-    const res = await fetch('/api/tools', {
+    const res = await fetch('/api/tools?action=net-recon', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        action: 'net-recon',
-        action: action,
+        action,
         target,
       }),
     });
@@ -171,11 +169,10 @@ export function detectGitHubToolIntent(text) {
 export async function executeGithubTool(text, onStep) {
   onStep?.('Fetching from GitHub...');
   try {
-    const res = await fetch('/api/tools', {
+    const res = await fetch('/api/tools?action=github-fetch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        action: 'github-fetch',
         message: text,
         mode: 'auto',
       }),

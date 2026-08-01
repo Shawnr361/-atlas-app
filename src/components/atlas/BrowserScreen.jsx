@@ -53,11 +53,10 @@ export default function BrowserScreen({ url, label, onClose }) {
     setProxyHtml(null);
     setProxyFailed(false);
     try {
-      const res = await fetch('/api/integrations', {
+      const res = await fetch('/api/integrations?action=proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          action: 'proxy',
           url: targetUrl,
         }),
       });

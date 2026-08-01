@@ -9,8 +9,6 @@
  *   5. Frontend receives confirmation and updates state
  */
 
-import { base44 } from '@/api/base44Client';
-
 export async function applyApprovedChanges(autoApproveProposed = false) {
   // Retrieve the currently queued proposal from sessionStorage
   const queuedProposal = JSON.parse(sessionStorage.getItem('pendingCodeProposal') || 'null');
@@ -24,7 +22,6 @@ export async function applyApprovedChanges(autoApproveProposed = false) {
     // Determine which endpoint to call based on proposal type
     const { type, target_file, proposed_code, id } = queuedProposal;
 
-    let endpoint = '/api/atlas';
     let action = 'apply-code-edit';
     let payload = { target_file, proposed_code, proposal_id: id };
 
@@ -40,13 +37,10 @@ export async function applyApprovedChanges(autoApproveProposed = false) {
       action = 'apply-code-edit';
     }
 
-    const res = await fetch(endpoint, {
+    const res = await fetch(`/api/atlas?action=${encodeURIComponent(action)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        action,
-        ...payload,
-      }),
+      body: JSON.stringify(payload),
     });
 
     const result = await res.json();

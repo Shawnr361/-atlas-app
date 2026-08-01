@@ -5,6 +5,33 @@ import { sanitizeResponse } from '@/lib/responseSanitizer';
 import { getSourceFile } from '@/lib/sourceReader';
 import { detectOptimizationIntent, runOptimization } from '@/lib/optimizationEngine';
 
+async function invokeAtlas(action, payload = {}) {
+  const res = await fetch(`/api/atlas?action=${encodeURIComponent(action)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+async function invokeTools(action, payload = {}) {
+  const res = await fetch(`/api/tools?action=${encodeURIComponent(action)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
+async function invokeIntegrations(action, payload = {}) {
+  const res = await fetch(`/api/integrations?action=${encodeURIComponent(action)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return res.json();
+}
+
 /**
  * Detects if the user is asking ATLAS to DO something (not just converse).
  * Returns 'image' | 'code' | 'content' | 'codebase_scan' | null.
@@ -415,7 +442,7 @@ async function executeCodeTask(text, onStep, context) {
   // atlasApplyCodeEdit marks it as Applied and logs to AuditLog.
   let codeProposal = null;
   try {
-    const saveRes = await base44.functions.invoke('atlasSaveCodeProposal', {
+    const saveData = await invokeAtlas('save-code-proposal', {
       code: cleanCode,
       language,
       user_request: text,
@@ -424,7 +451,6 @@ async function executeCodeTask(text, onStep, context) {
       description: cleanExplanation || request,
       target_file: `Generated ${language} snippet`,
     });
-    const saveData = saveRes.data;
     if (saveData?.success) {
       codeProposal = {
         ...saveData,
@@ -459,10 +485,9 @@ async function executeCodebaseScanTask(text, onStep) {
   onStep('Analyzing backend functions...');
   onStep('Checking source files for issues...');
 
-  const res = await base44.functions.invoke('scanCodebase', {
+  const data = await invokeTools('scan-codebase', {
     user_request: text,
   });
-  const data = res.data;
 
   if (!data?.success) {
     return {
@@ -526,8 +551,7 @@ async function executeCodebaseScanTask(text, onStep) {
 
     onStep(`Generating fix for ${topIssue.severity} issue in ${topIssue.file}...`);
     try {
-      const fixRes = await base44.functions.invoke('atlasCodebaseFix', { issue: topIssue });
-      const fixData = fixRes.data;
+      const fixData = await invokeAtlas('codebase-fix', { issue: topIssue });
       if (fixData?.success) {
         codeProposal = {
           ...fixData,
@@ -556,8 +580,7 @@ async function executeCodeEditTask(text, onStep) {
   onStep('Analyzing code modification request...');
   onStep('Identifying target file...');
 
-  const selectRes = await base44.functions.invoke('atlasCodeEdit', { user_request: text, mode: 'select' });
-  const selectData = selectRes.data;
+  const selectData = await invokeAtlas('code-edit', { user_request: text, mode: 'select' });
 
   if (!selectData?.success) {
     return {
@@ -593,7 +616,7 @@ async function executeCodeEditTask(text, onStep) {
   onStep('Source file loaded — generating real diff against actual code...');
 
   // === PHASE 3: Generate a REAL diff against the actual source code ===
-  const diffRes = await base44.functions.invoke('atlasCodeEdit', {
+  const diffData = await invokeAtlas('code-edit', {
     user_request: text,
     mode: 'diff',
     target_file: targetFile,
@@ -604,7 +627,6 @@ async function executeCodeEditTask(text, onStep) {
     risk_assessment: selectData.risk_assessment,
     category: selectData.category,
   });
-  const diffData = diffRes.data;
 
   if (!diffData?.success) {
     // Diff generation failed — fall back to selection data without real diff
@@ -797,13 +819,12 @@ async function executeEmailTask(text, onStep) {
     onStep(`Sending email to ${to}...`);
 
     try {
-      const res = await base44.functions.invoke('atlasGmail', {
+      const data = await invokeIntegrations('gmail', {
         action: 'send',
         to,
         subject,
         body: emailBody,
       });
-      const data = res.data;
 
       if (!data?.success) {
         return {
@@ -828,11 +849,10 @@ async function executeEmailTask(text, onStep) {
   onStep('Fetching your inbox...');
 
   try {
-    const res = await base44.functions.invoke('atlasGmail', {
+    const data = await invokeIntegrations('gmail', {
       action: 'read',
       max_results: 10,
     });
-    const data = res.data;
 
     if (!data?.success) {
       return {
