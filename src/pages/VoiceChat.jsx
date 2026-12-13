@@ -110,7 +110,7 @@ export default function VoiceChat() {
   const statusLabel = isListening ? 'LISTENING' : isProcessing ? 'PROCESSING' : isSpeaking ? 'SPEAKING' : 'READY';
 
   return (
-    <div className="min-h-screen lg:pl-20 pt-16 lg:pt-0 flex flex-col">
+    <div className="min-h-screen lg:pl-20 pt-4 pb-20 lg:pt-0 lg:pb-0 flex flex-col">
       <div className="glass-card border-b border-cyan-500/10 px-6 py-4 flex items-center gap-3">
         <motion.div
           className="w-3 h-3 rounded-full bg-cyan-400"

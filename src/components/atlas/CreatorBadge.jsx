@@ -13,7 +13,7 @@ export default function CreatorBadge() {
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -10 }}
-          className="fixed top-16 lg:top-4 right-4 z-40"
+          className="fixed top-4 right-4 z-40"
         >
           <button
             onClick={deactivate}

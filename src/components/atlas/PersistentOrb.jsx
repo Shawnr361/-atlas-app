@@ -2356,7 +2356,7 @@ export default function PersistentOrb() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.3 }}
-            className="fixed inset-0 z-40 flex flex-col items-center justify-end pb-20 pointer-events-none"
+            className="fixed inset-0 z-40 flex flex-col items-center justify-end pb-[136px] lg:pb-20 pointer-events-none"
           >
             {/* Static transcript — rendered ONCE when the user finishes
                 speaking. Never incrementally updated, never rebuilt. This
@@ -2450,7 +2450,7 @@ export default function PersistentOrb() {
             </AnimatePresence>
 
             {/* Always-visible input bar — text + attach file only */}
-      <div className="fixed bottom-8 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[85%]">
+      <div className="fixed bottom-[84px] lg:bottom-8 left-1/2 -translate-x-1/2 z-50 max-w-sm w-[85%]">
         <AnimatePresence>
           {attachedFile && (
             <AttachmentPreview

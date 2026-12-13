@@ -15,7 +15,7 @@ export default function PageWrapper({ title, subtitle, children }) {
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5 }}
-      className="min-h-screen lg:pl-20 pt-16 lg:pt-0 relative"
+      className="min-h-screen lg:pl-20 pt-4 pb-20 lg:pt-0 lg:pb-0 relative"
     >
       {/* Exit button — top right corner of every page */}
       <button

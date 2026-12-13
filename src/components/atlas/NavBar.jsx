@@ -18,6 +18,7 @@ import {
   Database,
   FlaskConical,
   Wrench,
+  MoreHorizontal,
 } from 'lucide-react';
 
 const navItems = [
@@ -37,9 +38,14 @@ const navItems = [
   { path: '/tools', label: 'Tools', icon: Wrench },
 ];
 
+const TAB_PATHS = ['/', '/goals', '/skills', '/memory'];
+const tabItems = TAB_PATHS.map((p) => navItems.find((n) => n.path === p));
+const moreItems = navItems.filter((n) => !TAB_PATHS.includes(n.path));
+
 export default function NavBar() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const moreActive = moreItems.some((n) => n.path === location.pathname);
 
   return (
     <>
@@ -86,45 +92,71 @@ export default function NavBar() {
         </div>
       </nav>
 
-      {/* Mobile top bar */}
-      <nav className="lg:hidden fixed top-0 left-0 right-0 z-50 glass-card border-b border-cyan-500/10">
-        <div className="flex items-center justify-between px-4 py-3">
-          <div className="flex items-center gap-2">
-            <Hexagon className="w-5 h-5 text-cyan-400" />
-            <span className="font-bold text-cyan-300 text-sm tracking-wider">ATLAS</span>
-          </div>
-          <button onClick={() => setMobileOpen(!mobileOpen)} className="text-slate-400">
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-        </div>
-
-        {mobileOpen && (
+      {/* Mobile bottom tab bar: Command, Goals, Skills, Memory, More */}
+      {mobileOpen && (
+        <div className="lg:hidden fixed inset-0 z-[55]" onClick={() => setMobileOpen(false)}>
+          <div className="absolute inset-0 bg-black/50" />
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="border-t border-cyan-500/10 px-4 pb-4"
+            initial={{ y: 40, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ duration: 0.2 }}
+            className="absolute left-3 right-3 bottom-[76px] glass-card rounded-2xl border border-cyan-500/15 p-3 grid grid-cols-4 gap-2"
+            onClick={(e) => e.stopPropagation()}
           >
-            {navItems.map(({ path, label, icon: Icon }) => {
+            {moreItems.map(({ path, label, icon: Icon }) => {
               const isActive = location.pathname === path;
               return (
                 <Link
                   key={path}
                   to={path}
                   onClick={() => setMobileOpen(false)}
-                  className={`flex items-center gap-3 px-3 py-2.5 rounded-lg transition-all ${
-                    isActive
-                      ? 'bg-cyan-500/10 text-cyan-300'
-                      : 'text-slate-500 hover:text-slate-300'
+                  className={`flex flex-col items-center gap-1 py-3 rounded-xl transition-all ${
+                    isActive ? 'bg-cyan-500/10 text-cyan-300' : 'text-slate-400 hover:text-slate-200'
                   }`}
                 >
-                  <Icon className="w-4 h-4" />
-                  <span className="text-sm">{label}</span>
+                  <Icon className="w-5 h-5" />
+                  <span className="text-[10px] font-mono tracking-wider uppercase">{label}</span>
                 </Link>
               );
             })}
           </motion.div>
-        )}
+        </div>
+      )}
+
+      <nav
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-[56] border-t border-cyan-500/10 bg-[#070b14]/95 backdrop-blur"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      >
+        <div className="grid grid-cols-5 h-16">
+          {tabItems.map(({ path, label, icon: Icon }) => {
+            const isActive = location.pathname === path && !mobileOpen;
+            return (
+              <Link
+                key={path}
+                to={path}
+                onClick={() => setMobileOpen(false)}
+                className="relative flex flex-col items-center justify-center gap-1"
+              >
+                {isActive && <span className="absolute top-0 h-0.5 w-10 rounded-full bg-cyan-400" />}
+                <Icon className={`w-5 h-5 ${isActive ? 'text-cyan-400' : 'text-slate-500'}`} />
+                <span className={`text-[10px] font-mono tracking-wider uppercase ${isActive ? 'text-cyan-300' : 'text-slate-500'}`}>
+                  {label}
+                </span>
+              </Link>
+            );
+          })}
+          <button
+            onClick={() => setMobileOpen(!mobileOpen)}
+            className="relative flex flex-col items-center justify-center gap-1"
+            aria-label="More pages"
+          >
+            {(mobileOpen || moreActive) && <span className="absolute top-0 h-0.5 w-10 rounded-full bg-cyan-400" />}
+            <MoreHorizontal className={`w-5 h-5 ${mobileOpen || moreActive ? 'text-cyan-400' : 'text-slate-500'}`} />
+            <span className={`text-[10px] font-mono tracking-wider uppercase ${mobileOpen || moreActive ? 'text-cyan-300' : 'text-slate-500'}`}>
+              More
+            </span>
+          </button>
+        </div>
       </nav>
     </>
   );
