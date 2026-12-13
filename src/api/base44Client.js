@@ -115,6 +115,103 @@ function toDataUrl(file) { return new Promise((res) => { if (!file || typeof Fil
 const files = { upload: async (f) => ({ url: await toDataUrl(f), name: (f && f.name) || 'file', size: (f && f.size) || 0 }), resolveUrl: async (u) => u, delete: async () => true };
 const noopProxy = new Proxy(function () {}, { get: (_t, p) => { if (p === 'then' || p === 'catch') return undefined; return noopProxy; }, apply: () => Promise.resolve(null) });
 
-export const base44 = new Proxy({ entities, integrations, auth, files }, { get: (t, p) => (p in t ? t[p] : noopProxy) });
+// --- Backend functions: the old Base44 function names, now served by ATLAS's own /api/atlas ---
+const FN_ACTIONS = {
+  atlasCodeEdit: 'code-edit',
+  atlasSelfEdit: 'self-edit',
+  atlasApplyCodeEdit: 'apply-code-edit',
+  atlasGenesisWrite: 'genesis-write',
+  atlasSaveCodeProposal: 'save-code-proposal',
+  atlasCodebaseFix: 'codebase-fix',
+};
+
+async function callAtlas(action, payload) {
+  try {
+    const r = await fetch('/api/atlas', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, ...(payload || {}) }),
+    });
+    const data = await r.json().catch(() => ({ success: false, error: `Server answered ${r.status}` }));
+    if (r.status === 401) return { success: false, error: 'ATLAS is locked. Unlock it and try again.' };
+    return data;
+  } catch (e) {
+    return { success: false, error: e?.message || 'Could not reach the ATLAS server.' };
+  }
+}
+
+// Reads ATLAS's own source (bundled at build time) and flags simple problems.
+async function scanOwnCode() {
+  const { getSourceFilePaths, getSourceFile } = await import('@/lib/sourceReader');
+  const paths = getSourceFilePaths().filter((p) => !p.startsWith('src/components/ui/'));
+  const issues = [];
+  let lines = 0;
+  for (const path of paths) {
+    const code = await getSourceFile(path);
+    if (!code) continue;
+    const n = code.split('\n').length;
+    lines += n;
+    const add = (severity, category, description, fix) => issues.push({ file: path, severity, category, description, fix });
+    if (/catch\s*\(?[^)]*\)?\s*\{\s*\}/.test(code)) add('Medium', 'Error handling', 'Has an empty catch block, so errors are hidden.', 'Log or handle the error instead of ignoring it.');
+    if (/YOUR_[A-Z_]*KEY|sk-or-v1-|sk-[A-Za-z0-9]{20,}/.test(code)) add('High', 'Security', 'Looks like it holds an API key or a key placeholder in the browser code.', 'Move the key to a Vercel environment variable and call it from the server.');
+    if (/TODO|FIXME/.test(code)) add('Low', 'Unfinished', 'Has TODO or FIXME notes.', 'Finish or remove the noted work.');
+    if (n > 1500) add('Medium', 'Size', `Is ${n} lines long, which makes safe self-edits hard.`, 'Split it into smaller files.');
+  }
+  const order = { Critical: 0, High: 1, Medium: 2, Low: 3 };
+  issues.sort((a, b) => order[a.severity] - order[b.severity]);
+  const top = issues.slice(0, 20);
+  return {
+    success: true,
+    scan_result: {
+      issues: top,
+      summary: `I read ${paths.length} of my own source files (${lines.toLocaleString()} lines) and found ${issues.length} thing${issues.length === 1 ? '' : 's'} worth a look.`,
+      healthy_areas: [],
+      recommendations: top.slice(0, 3).map((i) => `${i.file}: ${i.fix}`),
+    },
+    metadata: { scan_date: new Date().toISOString(), files_analyzed: paths.length, entities_scanned: 0, functions_scanned: Object.keys(FN_ACTIONS).length },
+  };
+}
+
+const functions = {
+  async invoke(name, payload = {}) {
+    if (name === 'scanCodebase') return { data: await scanOwnCode() };
+    if (name === 'generateCodeProposal') {
+      const data = await callAtlas('self-edit', {
+        limitation: [payload.context, payload.focus_area].filter(Boolean).join(' — focus: '),
+        user_input: 'Evolution Center: generate an improvement proposal',
+      });
+      if (data?.success && data.proposal) {
+        const pr = data.proposal;
+        await entities.EvolutionProposal.create({
+          title: pr.title || 'Improvement proposal',
+          description: pr.description || '',
+          category: pr.category || 'Performance',
+          hypothesis: pr.description || '',
+          proposed_implementation: pr.proposed_code || pr.description || '',
+          expected_benefit: pr.expected_benefit || '',
+          risk_assessment: pr.risk_assessment || '',
+          benchmark_before: pr.target_file || '',
+          status: 'Proposed',
+          approval_required: true,
+          version: '1.0.0',
+          rollback_available: true,
+        });
+      }
+      return { data };
+    }
+    const action = FN_ACTIONS[name];
+    if (!action) return { data: { success: false, error: `${name} isn't set up on ATLAS's own backend yet.` } };
+    const body = { ...payload };
+    if (action === 'code-edit' && body.mode === 'select') {
+      try {
+        const { getSourceFilePaths } = await import('@/lib/sourceReader');
+        body.file_paths = getSourceFilePaths().filter((p) => !p.startsWith('src/components/ui/'));
+      } catch {}
+    }
+    return { data: await callAtlas(action, body) };
+  },
+};
+
+export const base44 = new Proxy({ entities, integrations, auth, files, functions }, { get: (t, p) => (p in t ? t[p] : noopProxy) });
 export const createClient = () => base44;
 export default base44;

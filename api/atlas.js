@@ -8,6 +8,14 @@ src/lib/hackingTools.js (recon tools), src/lib/conscienceEngine.js (approval rul
 src/lib/applyApproved.js (apply pipeline), src/components/atlas/PersistentOrb.jsx (main chat UI),
 src/components/atlas/SettingsPanel.jsx (settings UI).`;
 
+// The AI rewrites whole files, and a free model's answer is capped, so a big file
+// would come back cut off. Refuse instead of committing broken code.
+const MAX_REWRITE_CHARS = 14000;
+
+function safePath(p) {
+  return typeof p === 'string' && /^(src|api)\/[\w./-]+\.(js|jsx|ts|tsx|css|json)$/.test(p) && !p.includes('..');
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'POST only' });
   if (!requireOwner(req, res)) return;
@@ -45,7 +53,7 @@ async function handleSelfEdit(payload, res) {
   const proposal = await llmJSON([
     {
       role: 'system',
-      content: `You are ATLAS reflecting on a limitation you just hit. Propose ONE concrete self-edit to fix it. Respond ONLY as JSON: {"target_file":"src/...","title":"...","description":"...",[...]}`,
+      content: `You are ATLAS reflecting on a limitation you just hit. Propose ONE concrete self-edit to fix it. Respond ONLY as JSON: {"target_file":"src/...","title":"...","description":"what to change and why","expected_benefit":"...","risk_assessment":"...","category":"Bug fix|Capability|Performance|UI"}`,
     },
     { role: 'user', content: `Limitation: ${limitation}\nUser said: ${user_input}\nWhat I said back (that fell short): ${failed_response || ''}` },
   ]);
@@ -58,7 +66,7 @@ async function handleModuleArchitect(payload, res) {
     [
       {
         role: 'system',
-        content: `You are ATLAS's module architect. Design ONE new self-contained JS module under src/lib/ to fill a capability gap in a Vite + React app. Respond ONLY as JSON: {"name":"...","type":"module",[...]}`,
+        content: `You are ATLAS's module architect. Design ONE new self-contained JS module under src/lib/ to fill a capability gap in a Vite + React app. Respond ONLY as JSON: {"name":"...","type":"module","file_path":"src/lib/...js","description":"...","source_code":"full file contents"}`,
       },
       { role: 'user', content: `Capability gap: ${capability_gap}\nContext: ${user_request || ''}` },
     ],
@@ -79,6 +87,7 @@ async function handleApplyModule(payload, res) {
   if (!file_path || !source_code) {
     return res.status(200).json({ success: false, error: 'file_path and source_code are required.' });
   }
+  if (!safePath(file_path)) return res.status(200).json({ success: false, error: `I can only write files under src/ or api/, not ${file_path}.` });
   const branch = `atlas/module-${id || Date.now()}`;
   await createBranch(branch);
   await putFile(file_path, source_code, `ATLAS: add module ${name || file_path}`, branch);
@@ -95,16 +104,22 @@ async function handleApplyCodeEdit(payload, res) {
 }
 
 async function handleCodeEdit(payload, res) {
-  const { mode, user_request, target_file, file_contents } = payload;
+  const { mode, user_request, target_file, file_contents, file_paths } = payload;
 
   if (mode === 'select') {
     const picked = await llmJSON([
       {
         role: 'system',
-        content: `You are ATLAS's self-editing planner. Given a change request, pick ONE most likely source file path to edit. ${REPO_HINTS}\nRespond ONLY as JSON: {"target_file":"src/...","title":"...",[...]}`,
+        content: `You are ATLAS's self-editing planner. Given a change request, pick ONE most likely source file path to edit. ${REPO_HINTS}\nRespond ONLY as JSON: {"target_file":"src/...","title":"...","description":"...","expected_benefit":"...","risk_assessment":"...","category":"Bug fix|Capability|Performance|UI"}`,
       },
-      { role: 'user', content: user_request || '' },
+      {
+        role: 'user',
+        content: `${user_request || ''}${Array.isArray(file_paths) && file_paths.length ? `\n\nPick only from these real files:\n${file_paths.slice(0, 400).join('\n')}` : ''}`,
+      },
     ]);
+    if (Array.isArray(file_paths) && file_paths.length && !file_paths.includes(picked.target_file)) {
+      return res.status(200).json({ success: false, error: `I picked ${picked.target_file}, but that file doesn't exist in my code.` });
+    }
     return res.status(200).json({ success: true, ...picked });
   }
 
@@ -112,11 +127,17 @@ async function handleCodeEdit(payload, res) {
     if (!file_contents) {
       return res.status(200).json({ success: false, error: 'file_contents is required for diff mode.' });
     }
+    if (file_contents.length > MAX_REWRITE_CHARS) {
+      return res.status(200).json({
+        success: false,
+        error: `${target_file} is too big (${file_contents.split('\n').length} lines) for me to rewrite safely in one go. It needs splitting into smaller files first.`,
+      });
+    }
     const result = await llmJSON(
       [
         {
           role: 'system',
-          content: `You are ATLAS's self-editing engine. You get the FULL current contents of ${target_file} and a change request. Return the COMPLETE new file contents with the change applied. Respond ONLY as JSON: {"proposed_code":"...","summary":"...",[...]}`,
+          content: `You are ATLAS's self-editing engine. You get the FULL current contents of ${target_file} and a change request. Return the COMPLETE new file contents with the change applied. Keep every part of the file you are not changing exactly as it is. Respond ONLY as JSON: {"proposed_code":"full new file contents","summary":"one or two plain sentences"}`,
         },
         {
           role: 'user',
@@ -149,7 +170,7 @@ async function handleCodebaseFix(payload, res) {
     [
       {
         role: 'system',
-        content: `You are ATLAS fixing a flagged codebase issue. Return the COMPLETE fixed file contents (or a minimal safe fix if the source wasn't available). Respond ONLY as JSON: {"proposed_code":"...","summary":"...",[...]}`,
+        content: `You are ATLAS fixing a flagged codebase issue. Return the COMPLETE fixed file contents (or a minimal safe fix if the source wasn't available). Respond ONLY as JSON: {"proposed_code":"full new file contents","summary":"one or two plain sentences"}`,
       },
       {
         role: 'user',
@@ -179,6 +200,8 @@ async function handleGenesisWrite(payload, res) {
   if (!target_file || !proposed_code) {
     return res.status(200).json({ success: false, error: 'target_file and proposed_code are required.' });
   }
+  if (!safePath(target_file)) return res.status(200).json({ success: false, error: `I can only write files under src/ or api/, not ${target_file}.` });
+  if (proposed_code.length < 20) return res.status(200).json({ success: false, error: 'The proposed code is empty, so I did not commit it.' });
   const branch = `atlas/${proposal_id || Date.now()}`;
   await createBranch(branch);
   await putFile(target_file, proposed_code, `ATLAS: update ${target_file}`, branch);
