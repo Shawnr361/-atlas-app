@@ -45,8 +45,11 @@ export async function think(messages, opts = {}) {
   if (!hasKey()) return { ok: false, code: 'no_key', error: 'OPENROUTER_API_KEY is not set in Vercel.' };
   if (typeof messages === 'string') messages = [{ role: 'user', content: messages }];
   const tried = [];
+  const deadline = Date.now() + (opts.budgetMs || 50000);
   for (const model of modelChain(opts.model)) {
-    const r = await callOne(model, messages, opts);
+    const left = deadline - Date.now();
+    if (left < 3000) { tried.push(`${model}: skipped, out of time`); break; }
+    const r = await callOne(model, messages, { ...opts, timeoutMs: Math.min(opts.timeoutMs || 20000, left) });
     tried.push(r.ok ? model : r.error);
     if (r.ok) return { ...r, tried };
     if (r.status === 401 || r.status === 402) return { ok: false, code: 'key_problem', error: r.error, tried };

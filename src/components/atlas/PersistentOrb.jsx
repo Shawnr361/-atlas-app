@@ -1472,9 +1472,9 @@ export default function PersistentOrb() {
     const hardTimeout = setTimeout(() => {
       const errs = pipelineErrors.length ? pipelineErrors.join(' | ') : 'Pipeline hung';
       setProgress(0);
-      setPipelineError(`TIMEOUT (5s) — ${errs}`);
+      setPipelineError(`TIMEOUT (60s) — ${errs}`);
       setOrbState('idle');
-    }, 5000);
+    }, 60000);
 
     // === PARALLEL PIPELINE — all stages fire at once, first non-null wins ===
     // Brain context loads concurrently with instant local check + slow stages.
@@ -1617,7 +1617,7 @@ export default function PersistentOrb() {
       try {
         const result = await Promise.race([
           firstNonNull,
-          new Promise((_, reject) => setTimeout(() => reject(new Error('parallel timeout (4.5s)')), 4500)),
+          new Promise((_, reject) => setTimeout(() => reject(new Error('parallel timeout (55s)')), 55000)),
         ]);
         if (result) {
           responseText = result.text;

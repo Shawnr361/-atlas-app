@@ -172,8 +172,25 @@ export async function localInternetResponse(input) {
 export function needsInternetSearch() { return false; }
 
 // ---- Backward-compat stubs (engines import these; safe no-ops) ----
-export function recordMemory() {}
-export function loadBrainContext() { return []; }
+// Memory: the chat screen calls these with .then/.catch, so both must return promises.
+// (They used to return [] and undefined, which crashed every message right after
+// "Processing your request..." and left ATLAS stuck.)
+export async function recordMemory({ title = '', description = '', type = 'conversation' } = {}) {
+  try {
+    const { base44 } = await import('@/api/base44Client');
+    return await base44.entities.MemoryLog.create({ title, description, type, source: 'chat' });
+  } catch { return null; }
+}
+
+export async function loadBrainContext(limit = 8) {
+  try {
+    const db = JSON.parse(localStorage.getItem('atlas_db_v1') || '{}');
+    const mem = Array.isArray(db.MemoryLog) ? db.MemoryLog : [];
+    const recent = mem.filter((m) => m && (m.title || m.description)).slice(-limit);
+    if (!recent.length) return '';
+    return 'Recent things Taiwo and I talked about:\n' + recent.map((m) => '- ' + (m.title || '') + (m.description ? ': ' + String(m.description).slice(0, 160) : '')).join('\n');
+  } catch { return ''; }
+}
 export function detectSettingsCommand() { return null; }
 export function detectSettingChange() { return null; }
 export function detectActionCommand() { return null; }
