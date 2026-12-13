@@ -27,6 +27,8 @@ import PerformanceMonitor from '@/pages/PerformanceMonitor';
 import KnowledgeGraph from '@/pages/KnowledgeGraph';
 import ResearchLab from '@/pages/ResearchLab';
 import PasscodeGate from '@/components/atlas/PasscodeGate';
+import { syncFromServer } from '@/api/base44Client';
+import ToolsPage from '@/pages/ToolsPage';
 
 const queryClient = new QueryClient();
 
@@ -63,6 +65,7 @@ const AnimatedRoutes = () => {
         <Route path="/performance" element={<PageTransition><PerformanceMonitor /></PageTransition>} />
         <Route path="/knowledge" element={<PageTransition><KnowledgeGraph /></PageTransition>} />
         <Route path="/research" element={<PageTransition><ResearchLab /></PageTransition>} />
+        <Route path="/tools" element={<PageTransition><ToolsPage /></PageTransition>} />
         <Route path="*" element={<PageTransition><PageNotFound /></PageTransition>} />
       </Routes>
     </AnimatePresence>
@@ -72,7 +75,7 @@ const AnimatedRoutes = () => {
 function App() {
   const [unlocked, setUnlocked] = useState(false);
   if (!unlocked) {
-    return <PasscodeGate onUnlock={() => setUnlocked(true)} />;
+    return <PasscodeGate onUnlock={() => { syncFromServer().finally(() => setUnlocked(true)); }} />;
   }
   return (
     <AuthProvider>

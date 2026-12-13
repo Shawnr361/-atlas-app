@@ -1,0 +1,31 @@
+// api/brain.js: ATLAS's own brain endpoint (owner only).
+// POST {action:'chat', messages, model?} -> {ok, reply, model}
+// POST {action:'status'} -> what is set up on the server (never the values themselves).
+import { think, hasKey, modelChain } from './_lib/llm.js';
+import { requireOwner, readBody } from './_lib/gate.js';
+import { dbUrl } from './_lib/db.js';
+import { isConfigured as githubReady } from './_lib/github.js';
+
+export default async function handler(req, res) {
+  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
+  req.body = await readBody(req);
+  if (!requireOwner(req, res)) return;
+  const { action = 'chat', messages, model } = req.body;
+
+  if (action === 'status') {
+    return res.json({
+      ok: true,
+      brain: hasKey(),
+      models: modelChain(model),
+      database: !!dbUrl(),
+      github: githubReady(),
+      passcode: !!process.env.ATLAS_PASSCODE,
+    });
+  }
+  if (action === 'chat') {
+    if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ ok: false, error: 'messages required' });
+    const r = await think(messages, { model, max_tokens: 2048, temperature: 0.7 });
+    return res.json(r);
+  }
+  return res.status(400).json({ ok: false, error: `Unknown action: ${action}` });
+}

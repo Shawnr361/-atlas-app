@@ -19,7 +19,7 @@ OPERATING RULES:
 
 const KEY_KEY = 'atlas_openrouter_key';
 const MODEL_KEY = 'atlas_openrouter_model';
-const DEFAULT_MODEL = 'deepseek/deepseek-chat-v3-0324:free';
+const DEFAULT_MODEL = 'openrouter/free';
 
 const clean = (v) => String(v ?? '').replace(/[^\x20-\x7E]/g, '').trim();
 const readKey = () => (localStorage.getItem(KEY_KEY) || '').trim();
@@ -36,7 +36,37 @@ const textOf = (x) => {
 };
 
 // The proven call. Always returns a string within ~12s. Never throws, never hangs.
+// Server first: ATLAS's own backend (/api/brain) holds the key in Vercel and fails over
+// across models. The key in Settings is only a backup, used when the server has no key.
 export async function orRequest(messages) {
+  if (typeof messages === 'string') messages = [{ role: 'user', content: messages }];
+  const chosen = (localStorage.getItem(MODEL_KEY) || '').trim() || undefined;
+  try {
+    const ctrl = new AbortController();
+    const cap = setTimeout(() => ctrl.abort(), 60000);
+    const r = await fetch('/api/brain', {
+      method: 'POST', signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'chat', messages, model: chosen }),
+    });
+    clearTimeout(cap);
+    const j = await r.json().catch(() => ({}));
+    if (j.ok && j.reply) { lastModel = j.model || lastModel; return j.reply; }
+    if (j.code !== 'no_key' || !readKey()) {
+      if (j.code === 'no_key') return '⚠️ My brain has no key yet. Add OPENROUTER_API_KEY in Vercel → Settings → Environment Variables, then redeploy.';
+      if (r.status === 401) return '⚠️ Locked. Reload the page and unlock ATLAS again.';
+      return '⚠️ Brain call failed: ' + (j.error || ('server ' + r.status)) + (j.tried ? ' [' + j.tried.join(' | ') + ']' : '');
+    }
+  } catch (e) {
+    if (!readKey()) return '⚠️ Could not reach my backend: ' + ((e && e.message) || 'network error');
+  }
+  return directRequest(messages);
+}
+
+let lastModel = '';
+
+// Backup path: straight to OpenRouter with the key saved in this browser's Settings.
+async function directRequest(messages) {
   const key = readKey();
   if (!key) return '⚠️ No OpenRouter key yet. Open Settings → paste your key → Save → ask again.';
   const model = readModel();
@@ -95,14 +125,14 @@ export async function think({ userMessage, history = [], memories = [] } = {}) {
     { role: 'user', content: userMessage },
   ];
   const reply = await orRequest(messages);
-  return { reply, model: readModel(), provider: 'openrouter' };
+  return { reply, model: lastModel || readModel(), provider: 'openrouter' };
 }
 
 // ---- Live connection test for the Settings green light ----
 export async function pingConnection() {
   const r = await orRequest([{ role: 'user', content: 'Reply with exactly one word: PONG' }]);
   const ok = typeof r === 'string' && r.trim().length > 0 && !r.startsWith('⚠️');
-  return { ok, model: readModel(), detail: r };
+  return { ok, model: lastModel || readModel(), detail: r };
 }
 
 // ---- Reply-path helpers. EVERY terminal returns a real string so the home box

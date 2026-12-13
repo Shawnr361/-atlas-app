@@ -1,7 +1,9 @@
+import { requireOwner } from './_lib/gate.js';
 import { llm } from './_lib/llm.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'POST only' });
+  if (!requireOwner(req, res)) return;
   
   const { action, ...payload } = req.body || {};
 

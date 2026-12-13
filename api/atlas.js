@@ -1,3 +1,4 @@
+import { requireOwner } from './_lib/gate.js';
 import { llmJSON } from './_lib/llm.js';
 import { createBranch, putFile, openPR, isConfigured, getFileContent } from './_lib/github.js';
 
@@ -9,6 +10,7 @@ src/components/atlas/SettingsPanel.jsx (settings UI).`;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'POST only' });
+  if (!requireOwner(req, res)) return;
   
   const { action, ...payload } = req.body || {};
 

@@ -41,15 +41,55 @@ function applyOptions(arr, f) {
     if (Number.isFinite(f.limit)) out = out.slice(0, f.limit);
   } return out;
 }
+// ── Server mirror: every change is also saved to ATLAS's own database (/api/data)
+// when one is connected, so data survives a cleared browser and follows you to other devices.
+let serverDb = 'unknown'; // unknown | on | off
+function mirror(body) {
+  if (serverDb === 'off') return;
+  fetch('/api/data', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then((r) => r.json()).then((j) => { if (j && j.code === 'no_db') serverDb = 'off'; else if (j && j.ok) serverDb = 'on'; })
+    .catch(() => {});
+}
+
+// Pull everything from the server copy and merge it with this browser's copy.
+// Records only this browser has are pushed up once. Returns 'on', 'off' or 'error'.
+export async function syncFromServer(timeoutMs = 5000) {
+  try {
+    const ctrl = new AbortController();
+    const cap = setTimeout(() => ctrl.abort(), timeoutMs);
+    const r = await fetch('/api/data', { method: 'POST', signal: ctrl.signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'dump' }) });
+    clearTimeout(cap);
+    const j = await r.json();
+    if (!j.ok) { serverDb = j.code === 'no_db' ? 'off' : serverDb; return j.code === 'no_db' ? 'off' : 'error'; }
+    serverDb = 'on';
+    const local = loadDB();
+    const remote = j.db || {};
+    const merged = {};
+    const localOnly = {};
+    for (const name of new Set([...Object.keys(local), ...Object.keys(remote)])) {
+      const rem = Array.isArray(remote[name]) ? remote[name] : [];
+      const loc = Array.isArray(local[name]) ? local[name] : [];
+      const ids = new Set(rem.map((x) => x && x.id));
+      const extra = loc.filter((x) => x && x.id && !ids.has(x.id));
+      merged[name] = [...rem, ...extra];
+      if (extra.length) localOnly[name] = extra;
+    }
+    saveDB(merged);
+    if (Object.keys(localOnly).length) mirror({ action: 'import', db: localOnly });
+    return 'on';
+  } catch { return 'error'; }
+}
+export const serverDataStatus = () => serverDb;
+
 const entityApi = (n) => ({
   list: async (f) => applyOptions(getColl(n).filter((r) => matches(r, f)), f),
   filter: async (f) => applyOptions(getColl(n).filter((r) => matches(r, f)), f),
   find: async (f) => getColl(n).find((r) => matches(r, f)) || null,
   get: async (id) => getColl(n).find((r) => r && r.id === id) || null,
   count: async (f) => getColl(n).filter((r) => matches(r, f)).length,
-  create: async (o = {}) => { const rec = { ...o, id: o.id || uid(), createdAt: o.createdAt || nowIso(), updatedAt: nowIso() }; const db = loadDB(); if (!Array.isArray(db[n])) db[n] = []; db[n].push(rec); saveDB(db); return rec; },
-  update: async (idOrObj, fields) => { const db = loadDB(); if (!Array.isArray(db[n])) db[n] = []; const id = typeof idOrObj === 'string' ? idOrObj : (idOrObj && idOrObj.id); const patch = typeof idOrObj === 'string' ? (fields || {}) : (idOrObj || {}); const i = db[n].findIndex((r) => r && r.id === id); if (i < 0) return null; db[n][i] = { ...db[n][i], ...patch, id, updatedAt: nowIso() }; saveDB(db); return db[n][i]; },
-  delete: async (id) => { const db = loadDB(); if (!Array.isArray(db[n])) return true; db[n] = db[n].filter((r) => r && r.id !== id); saveDB(db); return true; },
+  create: async (o = {}) => { const rec = { ...o, id: o.id || uid(), createdAt: o.createdAt || nowIso(), updatedAt: nowIso() }; const db = loadDB(); if (!Array.isArray(db[n])) db[n] = []; db[n].push(rec); saveDB(db); mirror({ action: 'put', entity: n, record: rec }); return rec; },
+  update: async (idOrObj, fields) => { const db = loadDB(); if (!Array.isArray(db[n])) db[n] = []; const id = typeof idOrObj === 'string' ? idOrObj : (idOrObj && idOrObj.id); const patch = typeof idOrObj === 'string' ? (fields || {}) : (idOrObj || {}); const i = db[n].findIndex((r) => r && r.id === id); if (i < 0) return null; db[n][i] = { ...db[n][i], ...patch, id, updatedAt: nowIso() }; saveDB(db); mirror({ action: 'put', entity: n, record: db[n][i] }); return db[n][i]; },
+  delete: async (id) => { const db = loadDB(); if (!Array.isArray(db[n])) return true; db[n] = db[n].filter((r) => r && r.id !== id); saveDB(db); mirror({ action: 'delete', entity: n, id }); return true; },
   query: () => entityApi(n),
 });
 const entities = new Proxy({}, { get: (_t, p) => entityApi(String(p)) });

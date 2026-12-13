@@ -61,19 +61,8 @@ export default function VoiceChat() {
         content: m.content
       }));
 
-      // IMPORTANT: Replace 'YOUR_OPENROUTER_KEY_HERE' with your actual OpenRouter key, 
-      // or ensure it is saved in localStorage under 'atlas_openrouter_key'
-      const myKey = localStorage.getItem('atlas_openrouter_key') || 'YOUR_OPENROUTER_KEY_HERE';
-
-      const result = await think({
-        userMessage: text,
-        history: history,
-        settings: {
-          chain: [{ provider: 'openrouter', key: myKey, model: 'meta-llama/llama-3-8b-instruct:free' }],
-          maxTokens: 256,
-          temperature: 0.7
-        }
-      });
+      // Goes through ATLAS's own backend (/api/brain); the key stays in Vercel.
+      const result = await think({ userMessage: text, history });
 
       const response = result.reply;
 

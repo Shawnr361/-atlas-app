@@ -17,6 +17,7 @@ import {
   Network,
   Database,
   FlaskConical,
+  Wrench,
 } from 'lucide-react';
 
 const navItems = [
@@ -33,6 +34,7 @@ const navItems = [
   { path: '/optimization', label: 'Optimize', icon: TrendingUp },
   { path: '/performance', label: 'Perf', icon: Activity },
   { path: '/voice', label: 'Voice', icon: Mic },
+  { path: '/tools', label: 'Tools', icon: Wrench },
 ];
 
 export default function NavBar() {
