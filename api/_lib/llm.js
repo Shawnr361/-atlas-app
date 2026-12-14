@@ -77,6 +77,36 @@ async function liveFreeModels() {
 function isDead(id) { const t = dead.get(id); if (!t) return false; if (Date.now() - t > DEAD_TTL) { dead.delete(id); return false; } return true; }
 const isBroke = (id) => { const t = noCredit.get(id); if (!t) return false; if (Date.now() - t > NO_CREDIT_TTL) { noCredit.delete(id); return false; } return true; };
 
+const takesImages = (m) => {
+  const inp = m?.architecture?.input_modalities;
+  return Array.isArray(inp) ? inp.includes('image') : /image/.test(String(m?.architecture?.modality || '').split('->')[0]);
+};
+export const hasImages = (messages) => Array.isArray(messages) &&
+  messages.some((m) => Array.isArray(m?.content) && m.content.some((c) => c?.type === 'image_url'));
+
+// For pictures: only models that can see. Tee's pick first if it can, then the best free
+// vision models today (one per family), then OpenRouter's free router.
+export async function visionChain(preferred) {
+  const all = await fetchAllModels();
+  const byId = new Map(all.map((m) => [m.id, m]));
+  const free = all.filter((m) => String(m.id).endsWith(':free') && takesImages(m))
+    .sort((a, b) => {
+      const rank = (id) => { const i = ['google', 'meta-llama', 'qwen', 'mistralai', 'moonshotai', 'nvidia'].findIndex((f) => id.startsWith(f + '/')); return i < 0 ? 9 : i; };
+      return rank(a.id) - rank(b.id) || (b.created || 0) - (a.created || 0);
+    });
+  const live = [];
+  const fams = new Set();
+  for (const m of free) {
+    const fam = m.id.split('/')[0];
+    if (fams.has(fam) || isDead(m.id)) continue;
+    fams.add(fam); live.push(m.id);
+    if (live.length >= 4) break;
+  }
+  const pick = preferred && (!byId.size || takesImages(byId.get(preferred))) ? preferred : null;
+  const chain = [pick, ...live, 'openrouter/free'].filter(Boolean);
+  return [...new Set(chain)].filter((id) => !isDead(id) && !isBroke(id)).slice(0, 5);
+}
+
 export async function modelChain(preferred) {
   const fromEnv = (process.env.OPENROUTER_MODELS || process.env.OPENROUTER_MODEL || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
@@ -128,7 +158,8 @@ export async function think(messages, opts = {}) {
   if (typeof messages === 'string') messages = [{ role: 'user', content: messages }];
   const tried = [];
   const deadline = Date.now() + (opts.budgetMs || 50000);
-  const chain = await modelChain(opts.model);
+  const seeing = hasImages(messages);
+  const chain = seeing ? await visionChain(opts.model) : await modelChain(opts.model);
   for (let i = 0; i < chain.length; i++) {
     const model = chain[i];
     const left = deadline - Date.now();
@@ -139,7 +170,7 @@ export async function think(messages, opts = {}) {
     tried.push(r.ok ? model : r.error);
     if (r.ok) {
       // Tell the caller when the model Tee picked didn't answer and a free one stepped in.
-      if (opts.model && model !== opts.model) {
+      if (opts.model && model !== opts.model && !(seeing && !tried.some((t) => t.startsWith(opts.model + ':')))) {
         const first = tried[0] || '';
         const reason = /: 402\b/.test(first) || isBroke(opts.model) ? 'no_credit'
           : isDead(opts.model) ? 'unavailable' : /timed out/.test(first) ? 'slow' : 'failed';
@@ -148,7 +179,9 @@ export async function think(messages, opts = {}) {
       return { ...r, tried };
     }
     if (r.status === 401) return { ok: false, code: 'key_problem', error: r.error, tried };
-    if (r.status === 404 || (r.status === 400 && /not a valid model|no endpoints/i.test(r.error || ''))) dead.set(model, Date.now());
+    // A text-only model refusing a picture isn't broken, so only mark it when it's not about images.
+    const aboutImages = seeing && /image/i.test(r.error || '');
+    if (!aboutImages && (r.status === 404 || (r.status === 400 && /not a valid model|no endpoints/i.test(r.error || '')))) dead.set(model, Date.now());
     if (r.status === 402 && !String(model).endsWith(':free')) noCredit.set(model, Date.now());
   }
   return { ok: false, code: 'all_failed', error: 'Every model in the chain failed.', tried };

@@ -1,7 +1,8 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { X, Loader2, Zap, AlertCircle, Camera, GripVertical, ScanEye } from 'lucide-react';
-import { loadDetector, detectFrame, describeObjects } from '@/lib/liveDetector';
+import { X, Loader2, Zap, AlertCircle, Camera, GripVertical, ScanEye, RotateCcw } from 'lucide-react';
+import { loadDetector, detectFrame, describeObjects, detectorError } from '@/lib/liveDetector';
+import { logError, plainError } from '@/lib/errorLog';
 import { base44 } from '@/api/base44Client';
 import { askPermission } from '@/lib/attention';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
@@ -21,6 +22,10 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
   const [liveOn, setLiveOn] = useState(true);
   const [detectorState, setDetectorState] = useState('idle'); // idle | loading | ready | failed
   const [liveObjects, setLiveObjects] = useState([]);
+  const [detectorTry, setDetectorTry] = useState(0);
+  // After a capture: the photo stays here, with what ATLAS found or why it couldn't,
+  // until you tap Retake or close this screen yourself.
+  const [result, setResult] = useState(null); // { text } | { error }
 
   const { size, startResize, pinchHandlers } = useResizablePanel(
     'atlas_panel_camera',
@@ -30,10 +35,12 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
 
   const { pos, dragHandlers, isDragging } = useSmoothDrag({ initialX: Math.max(0, (window.innerWidth - 448) / 2), initialY: 64 });
 
+  const mountedRef = useRef(true);
+  const startCameraRef = useRef(null);
+
   useEffect(() => {
     cancelledRef.current = false;
-    let mounted = true;
-
+    mountedRef.current = true;
     const startCamera = async () => {
       if (!navigator.mediaDevices?.getUserMedia) {
         setError('Camera not supported on this device.');
@@ -44,7 +51,7 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
           video: { facingMode: { ideal: 'environment' } },
           audio: false,
         });
-        if (!mounted || cancelledRef.current) {
+        if (!mountedRef.current || cancelledRef.current) {
           stream.getTracks().forEach((t) => t.stop());
           return;
         }
@@ -55,7 +62,7 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
         }
         setStreaming(true);
       } catch (e) {
-        if (mounted) {
+        if (mountedRef.current) {
           setError(e.message || 'Camera access denied. Please allow camera permissions in your browser settings.');
           if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') {
             askPermission({
@@ -69,10 +76,11 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
       }
     };
 
+    startCameraRef.current = startCamera;
     startCamera();
 
     return () => {
-      mounted = false;
+      mountedRef.current = false;
       cancelledRef.current = true;
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((t) => t.stop());
@@ -143,14 +151,28 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
         setDetectorState('ready');
         loop();
       })
-      .catch(() => { if (!stop) setDetectorState('failed'); });
+      .catch((e) => {
+        if (stop) return;
+        setDetectorState('failed');
+        logError(`Live detection could not load: ${detectorError || e?.message || e}`);
+      });
 
     return () => { stop = true; if (timer) clearTimeout(timer); };
-  }, [streaming, liveOn, capturedImage]);
+  }, [streaming, liveOn, capturedImage, detectorTry]);
+
+  const retake = useCallback(() => {
+    setCapturedImage(null);
+    setResult(null);
+    setError('');
+    setAnalyzing(false);
+    setStreaming(false);
+    startCameraRef.current?.();
+  }, []);
 
   const captureAndAnalyze = useCallback(async () => {
     if (!streaming || analyzing) return;
     setAnalyzing(true);
+    setResult(null);
 
     try {
       const video = videoRef.current;
@@ -188,7 +210,7 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
 
       setThinkingSteps(['Identifying objects and researching...']);
       const seen = describeObjects(liveObjectsRef.current || []);
-      const llmRes = await base44.integrations.Core.InvokeLLM({
+      const ask = base44.integrations.Core.InvokeLLM({
         prompt:
           (seen ? `ATLAS's live detector on the phone currently sees: ${seen}. ` : '') +
           'You are ATLAS, an AI assistant with a camera. Analyze this image and: ' +
@@ -199,8 +221,12 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
           'Be concise but informative.',
         file_urls: [fileUrl],
         add_context_from_internet: true,
-        model: 'gemini_3_flash',
       });
+      // Never wait forever: after 75 seconds, say so instead of spinning.
+      const llmRes = await Promise.race([
+        ask,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout: no answer about the picture after 75 seconds')), 75000)),
+      ]);
       if (cancelledRef.current) return;
 
       const analysis =
@@ -208,11 +234,18 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
           ? llmRes
           : llmRes?.response || llmRes?.text || llmRes?.output || JSON.stringify(llmRes);
 
+      if (!analysis || String(analysis).startsWith('⚠️')) throw new Error(String(analysis || 'empty answer'));
       setThinkingSteps(['Analysis complete.']);
+      setResult({ text: analysis });
       onResult(analysis);
     } catch (e) {
       if (!cancelledRef.current) {
-        setError(e.message || 'Failed to analyze image. Please try again.');
+        const raw = String(e?.message || e || 'unknown error');
+        const short = /timeout/i.test(raw)
+          ? "I couldn't get an answer about the picture in time. Tap Retake to try again."
+          : plainError(raw.startsWith('⚠️') ? raw : `⚠️ ${raw}`).replace(/^⚠️\s*/, '');
+        logError(`Camera analysis failed: ${raw}`);
+        setResult({ error: short });
         setThinkingSteps([]);
       }
     } finally {
@@ -248,16 +281,16 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
             <Camera className="w-3.5 h-3.5 text-cyan-400" />
             <div className={`w-2 h-2 rounded-full ${streaming ? 'bg-cyan-400 animate-pulse' : 'bg-amber-400'}`} />
             <span className="text-[9px] font-mono text-cyan-400/70 tracking-[0.25em] uppercase">
-              {error ? 'Error' : streaming ? 'Camera Live' : analyzing ? 'Analyzing' : 'Starting'}
+              {error ? 'Error' : analyzing ? 'Analyzing' : capturedImage ? 'Captured' : streaming ? 'Camera Live' : 'Starting'}
             </span>
           </div>
           <button
-            onClick={onClose}
-            disabled={analyzing}
-            className="text-slate-500 hover:text-slate-300 transition-colors disabled:opacity-30"
+            onClick={() => { cancelledRef.current = true; onClose(); }}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="w-7 h-7 -mr-1 rounded-full flex items-center justify-center text-slate-300 hover:text-white bg-slate-800/70 border border-slate-600/50 transition-colors"
             aria-label="Close camera"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -287,7 +320,11 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
                       <span className="px-2 py-0.5 rounded-full bg-slate-900/80 text-[9px] font-mono text-cyan-300 tracking-wider">Loading object detector...</span>
                     )}
                     {liveOn && detectorState === 'failed' && (
-                      <span className="px-2 py-0.5 rounded-full bg-slate-900/80 text-[9px] font-mono text-amber-300 tracking-wider">Live detection could not load</span>
+                      <button
+                        onClick={(e) => { e.stopPropagation(); setDetectorState('loading'); setDetectorTry((n) => n + 1); }}
+                        onPointerDown={(e) => e.stopPropagation()}
+                        className="pointer-events-auto px-2 py-0.5 rounded-full bg-slate-900/80 text-[9px] font-mono text-amber-300 tracking-wider"
+                      >Live detection could not load · tap to retry</button>
                     )}
                     {liveOn && detectorState === 'ready' && liveObjects.length === 0 && (
                       <span className="px-2 py-0.5 rounded-full bg-slate-900/80 text-[9px] font-mono text-cyan-300/70 tracking-wider">Scanning...</span>
@@ -314,10 +351,23 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
                     Identifying & researching...
                   </span>
                 </div>
+              ) : capturedImage ? (
+                <div className="w-full px-4 flex flex-col items-center gap-2">
+                  {result?.error && <p className="text-[11px] text-amber-200/90 text-center">{result.error}</p>}
+                  {result?.text && <p className="text-[11px] text-cyan-100/90 text-center line-clamp-3">{result.text}</p>}
+                  <button
+                    onClick={retake}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className="px-4 py-1.5 rounded-full bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-[10px] font-mono tracking-wider uppercase flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3 h-3" /> Retake
+                  </button>
+                </div>
               ) : (
                 <>
                   <button
                     onClick={captureAndAnalyze}
+                    onPointerDown={(e) => e.stopPropagation()}
                     disabled={!streaming}
                     className="w-12 h-12 rounded-full border-4 border-white/30 bg-cyan-500/20 backdrop-blur-md flex items-center justify-center hover:bg-cyan-500/40 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
                     aria-label="Capture and analyze"

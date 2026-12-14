@@ -4,16 +4,39 @@
 // the phone. The model (about 5 MB) downloads the first time it is used.
 
 let modelPromise = null;
+export let detectorError = '';
 
-/** Loads the detector once and reuses it (code is split into its own chunk). */
+// The model's files are served by ATLAS itself (public/models), so no outside download
+// can block it; Google's copy is the backup.
+const MODEL_URLS = [
+  '/models/ssdlite_mobilenet_v2/model.json',
+  'https://storage.googleapis.com/tfjs-models/savedmodel/ssdlite_mobilenet_v2/model.json',
+];
+
+/** Loads the detector once and reuses it (code is split into its own chunk).
+ *  Tries the phone's graphics chip first and falls back to the plain processor,
+ *  which is slower but works on phones where WebGL is off or broken. */
 export function loadDetector() {
   if (!modelPromise) {
     modelPromise = (async () => {
       const tf = await import('@tensorflow/tfjs');
       const cocoSsd = await import('@tensorflow-models/coco-ssd');
-      try { await tf.ready(); } catch {}
-      // Model weights download once from Google's public model storage
-      return cocoSsd.load({ base: 'lite_mobilenet_v2' });
+      const errors = [];
+      for (const backend of ['webgl', 'cpu']) {
+        try {
+          if (!(await tf.setBackend(backend))) throw new Error(`${backend} not available`);
+          await tf.ready();
+        } catch (e) { errors.push(`${backend}: ${e?.message || e}`); continue; }
+        for (const modelUrl of MODEL_URLS) {
+          try {
+            const model = await cocoSsd.load({ base: 'lite_mobilenet_v2', modelUrl });
+            detectorError = '';
+            return model;
+          } catch (e) { errors.push(`${backend} ${modelUrl.startsWith('/') ? 'local' : 'google'}: ${e?.message || e}`); }
+        }
+      }
+      detectorError = errors.join(' | ').slice(0, 600);
+      throw new Error(detectorError || 'detector failed');
     })().catch((e) => { modelPromise = null; throw e; });
   }
   return modelPromise;

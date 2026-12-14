@@ -349,16 +349,13 @@ export default function PersistentOrb() {
     setThinkingSteps([]);
     if (!settingsFollowUpRef.current) setShowSettings(false);
     setShowErrorLog(false);
-    setShowCamera(false);
-    // NOTE: galleryImages and deliveredContent are NOT cleared here.
-    // Images persist across interactions until the user explicitly closes
-    // each one via its per-image exit button.
+    // NOTE: content screens (camera and its photo, browser, vitals dashboard, gallery,
+    // delivered content) are NOT cleared here. They stay until Tee closes each one
+    // with its own close button, even while Tee talks to ATLAS.
     setGalleryCommand(null);
     setPermissionRequest(null);
     setCodeProposal(null);
-    setBrowserState(null);
     setModuleProposal(null);
-    setShowVitalsDashboard(false);
     setAtlasThought('');
     setPendingQueue(null);
   }, []);
@@ -372,7 +369,7 @@ export default function PersistentOrb() {
   }, []);
 
   const handleCameraResult = useCallback((analysis) => {
-    setShowCamera(false);
+    // The camera screen keeps the photo and its result until Tee closes it.
     setUserMessage('');
     setResponse(analysis);
     setVizType('expressive');
