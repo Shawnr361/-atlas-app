@@ -242,6 +242,14 @@ async function executeImageTask(text, onStep) {
     count = 4;
   }
 
+  // The free image service allows about one image every 45 seconds, so a
+  // multi-image request makes the first one and says so.
+  let limitNote = '';
+  if (count > 1) {
+    limitNote = ` I made one for now. The free image service only allows about one image a minute, so ask again for another.`;
+    count = 1;
+  }
+
   if (count > 1) {
     onStep(`Generating ${count} unique images of "${subject}"...`);
     const stylePrompts = [
@@ -272,10 +280,16 @@ async function executeImageTask(text, onStep) {
 
   const prompt = `A high-quality, detailed, photorealistic image of ${subject}. Professional composition, dramatic lighting, sharp focus, 4k quality.`;
   const result = await base44.integrations.Core.GenerateImage({ prompt });
+  if (!result?.url) {
+    onStep('Image service did not return a picture.');
+    return {
+      response: `I couldn't make the image of ${subject} just now. ${result?.error || 'The image service did not send a picture back.'}`,
+    };
+  }
   onStep('Image rendered. Projecting to content screen.');
 
   return {
-    response: `Here's a generated image of ${subject}. I've projected it onto the content screen for you.`,
+    response: `Here's a generated image of ${subject}. I've put it on the content screen for you.${limitNote}`,
     content: { type: 'image', url: result.url, caption: subject },
   };
 }

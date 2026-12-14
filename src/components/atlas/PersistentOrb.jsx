@@ -410,7 +410,7 @@ export default function PersistentOrb() {
         setApplyingCode(false);
 
         const msg = genesisCommitted
-          ? `Done. I've written the code for ${targetFile} to my own repository. ${codeProposal?.expected_benefit || ''} The change is permanently committed — you can see it at ${commitUrl}. It's logged in my audit trail.`
+          ? `Done. I've written the code for ${targetFile} to my own repository. ${codeProposal?.expected_benefit || ''} I'm testing it now, and I'll put it live myself once it builds cleanly.`
           : genesisError
           ? `I approved the change and saved it, but I could NOT commit it to GitHub — the Genesis Engine reported an error: ${genesisError}. The proposal is in the Evolution Center. I won't pretend it's committed when it isn't.`
           : `I approved the change but could NOT confirm a GitHub commit. The proposal is saved in the Evolution Center — please verify it there. I won't claim success without proof.`;
@@ -428,6 +428,26 @@ export default function PersistentOrb() {
       speak(errMsg);
     }
   }, [codeProposal, speak]);
+
+  // === SHIPPING — after an approved change reaches GitHub, ATLAS reports its
+  // test build and when it goes live (events come from lib/shipChange.js).
+  useEffect(() => {
+    const onShip = (e) => {
+      const msg = e?.detail?.message;
+      if (!msg) return;
+      setResponse(msg);
+      setVizType('expressive');
+      try { speak(msg); } catch {}
+      base44.entities.MemoryLog.create({
+        title: `Self-improvement ${e.detail.stage}`,
+        description: msg,
+        type: 'evolution',
+        source: 'self-edit',
+      }).catch(() => {});
+    };
+    window.addEventListener('atlas:ship', onShip);
+    return () => window.removeEventListener('atlas:ship', onShip);
+  }, [speak]);
 
   const handleCodeDeny = useCallback(() => {
     setCodeProposal(null);
@@ -488,7 +508,7 @@ export default function PersistentOrb() {
       setApplyingQueue(false);
 
       const baseMsg = genesisCommitted
-        ? `I committed the code to my repository — see it at ${commitUrl}.`
+        ? `I committed the code to my repository and I'm testing it before it goes live.`
         : genesisError
         ? `I could NOT commit it to GitHub — Genesis reported: ${genesisError}. It's saved but not committed. I won't claim success without proof.`
         : `I could not confirm a GitHub commit. It's saved in the Evolution Center — please verify. I won't pretend it's done.`;
@@ -1772,6 +1792,7 @@ export default function PersistentOrb() {
     const limitation = detectCodeLimitation(text, responseText);
     if (limitation?.shouldSelfEdit) {
       setThinkingSteps(['Analyzing code limitation...', 'Identifying target file...']);
+      setResponse((prev) => `${prev || ''}\n\nI can't do that yet, so I'm working on an improvement. I'll show you the proposal in a moment.`);
       const limitationCtx = limitation.limitation;
       const editRequest = `Fix limitation: ${limitationCtx}. Original user request: ${text}`;
 
@@ -1809,6 +1830,20 @@ export default function PersistentOrb() {
           const diffData = diffRes.data;
           if (diffData?.success) {
             setThinkingSteps([]);
+            setDeliveredContent({
+              type: 'text',
+              caption: 'Improvement proposal',
+              content: [
+                `WHAT I'D CHANGE: ${selectData.title || 'An improvement'}`,
+                `FILE: ${targetFile}`,
+                '',
+                diffData.summary || selectData.description || '',
+                selectData.expected_benefit ? `\nWHY: ${selectData.expected_benefit}` : '',
+                selectData.risk_assessment ? `RISK: ${selectData.risk_assessment}` : '',
+                '',
+                'If you accept, I write the code, test it, and put it live myself once it builds cleanly.',
+              ].filter((l) => l !== null).join('\n'),
+            });
             setCodeProposal({
               ...diffData,
               limitation: limitationCtx,
@@ -1818,6 +1853,7 @@ export default function PersistentOrb() {
             });
           } else {
             setThinkingSteps([]);
+            setResponse((prev) => `${prev || ''}\n\nI couldn't put an improvement together this time. ${diffData?.error || ''}`.trim());
           }
         })
         .catch(() => setThinkingSteps([]));

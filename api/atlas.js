@@ -1,6 +1,6 @@
 import { requireOwner } from './_lib/gate.js';
 import { llmJSON } from './_lib/llm.js';
-import { createBranch, putFile, openPR, isConfigured, getFileContent } from './_lib/github.js';
+import { createBranch, putFile, openPR, isConfigured, getFileContent, getPR, getVercelBuildState, mergePR } from './_lib/github.js';
 
 const REPO_HINTS = `This is a Vite + React app. Common relevant files:
 src/lib/atlasBrain.js (LLM call + system prompt), src/lib/toolEngine.js (tool routing),
@@ -40,6 +40,8 @@ export default async function handler(req, res) {
         return await handleSaveCodeProposal(payload, res);
       case 'genesis-write':
         return await handleGenesisWrite(payload, res);
+      case 'ship':
+        return await handleShip(payload, res);
       default:
         return res.status(400).json({ success: false, error: `Unknown action: ${action}` });
     }
@@ -110,7 +112,7 @@ async function handleCodeEdit(payload, res) {
     const picked = await llmJSON([
       {
         role: 'system',
-        content: `You are ATLAS's self-editing planner. Given a change request, pick ONE most likely source file path to edit. ${REPO_HINTS}\nRespond ONLY as JSON: {"target_file":"src/...","title":"...","description":"...","expected_benefit":"...","risk_assessment":"...","category":"Bug fix|Capability|Performance|UI"}`,
+        content: `You are ATLAS's self-editing planner. Given a change request, pick ONE most likely source file path to edit. Prefer small, focused files: you rewrite the whole file, so very large files such as src/components/atlas/PersistentOrb.jsx and src/lib/taskExecutor.js cannot be changed. ${REPO_HINTS}\nRespond ONLY as JSON: {"target_file":"src/...","title":"...","description":"...","expected_benefit":"...","risk_assessment":"...","category":"Bug fix|Capability|Performance|UI"}`,
       },
       {
         role: 'user',
@@ -212,4 +214,39 @@ async function handleGenesisWrite(payload, res) {
     `Proposed and approved by ATLAS in-app.\nProposal ID: ${proposal_id || 'n/a'}\n\nMerge this PR to make the change live.`
   );
   return res.status(200).json({ success: true, commit_url: pr.html_url, branch, pr_number: pr.number });
+}
+
+// Puts an approved ATLAS change live: only once Vercel has built the change's
+// branch without errors, and only for pull requests ATLAS itself opened.
+async function handleShip(payload, res) {
+  if (!isConfigured()) {
+    return res.status(200).json({ success: false, state: 'not_configured', error: 'GITHUB_TOKEN / GITHUB_REPO are not set on the server.' });
+  }
+  const number = parseInt(payload.pr_number, 10);
+  if (!number) return res.status(200).json({ success: false, error: 'pr_number is required.' });
+
+  const pr = await getPR(number);
+  if (!String(pr.head?.ref || '').startsWith('atlas/')) {
+    return res.status(200).json({ success: false, state: 'refused', error: 'I only put live the changes I made myself.' });
+  }
+  if (pr.merged) return res.status(200).json({ success: true, state: 'live', pr_url: pr.html_url });
+  if (pr.state !== 'open') return res.status(200).json({ success: false, state: 'closed', error: 'That change was closed on GitHub, so I left it.' });
+
+  const build = await getVercelBuildState(pr.head.sha);
+  if (build === 'pending') return res.status(200).json({ success: true, state: 'building' });
+  if (build !== 'success') {
+    return res.status(200).json({
+      success: false,
+      state: 'build_failed',
+      pr_url: pr.html_url,
+      error: 'The test build of this change failed, so I did not put it live. The live site is unchanged.',
+    });
+  }
+  if (pr.mergeable === false) {
+    return res.status(200).json({ success: false, state: 'conflict', pr_url: pr.html_url, error: 'This change clashes with a newer change, so I did not put it live.' });
+  }
+  if (pr.mergeable == null) return res.status(200).json({ success: true, state: 'building' }); // GitHub still checking
+
+  await mergePR(number, `ATLAS: ${pr.title.replace(/^ATLAS:\s*/, '')} (#${number})`);
+  return res.status(200).json({ success: true, state: 'live', pr_url: pr.html_url });
 }

@@ -97,10 +97,31 @@ const entities = new Proxy({}, { get: (_t, p) => entityApi(String(p)) });
 const extractPrompt = (a0) => { if (a0 == null) return ''; if (typeof a0 === 'string') return a0; return a0.prompt || a0.input || a0.message || a0.text || a0.query || a0.content || JSON.stringify(a0); };
 // Any integrations.<group>.<fn> that is the LLM call (the Base44 name is Core.InvokeLLM)
 // routes to the proven Bolt call. This is what the home "Ask ATLAS" box hits.
+// --- Images: a free text-to-image service, called straight from the phone (no key needed).
+// It allows about one image every 45 seconds per connection, so we wait for the picture
+// to load and report plainly when it doesn't come back.
+const IMAGE_BASE = 'https://image.pollinations.ai/prompt/';
+function generateImage({ prompt = '', width = 768, height = 768 } = {}) {
+  const clean = String(prompt).replace(/\s+/g, ' ').trim().slice(0, 450) || 'abstract art';
+  const seed = Math.floor(Math.random() * 1e9);
+  const url = `${IMAGE_BASE}${encodeURIComponent(clean)}?width=${width}&height=${height}&seed=${seed}&nologo=true`;
+  return new Promise((resolve) => {
+    if (typeof Image === 'undefined') return resolve({ url });
+    const img = new Image();
+    const timer = setTimeout(() => { img.src = ''; resolve({ url: null, error: 'The image took too long to come back.' }); }, 90000);
+    img.onload = () => { clearTimeout(timer); resolve({ url }); };
+    img.onerror = () => { clearTimeout(timer); resolve({ url: null, error: 'The free image service turned the request down. It allows about one image every 45 seconds, so try again in a minute.' }); };
+    img.src = url;
+  });
+}
+
 const integrations = new Proxy({}, {
   get: (_t, group) => new Proxy({}, {
     get: (_t2, fn) => async (...args) => {
       const name = String(fn);
+      if (/image/i.test(name) && /generat|create|make/i.test(name)) {
+        return generateImage(args[0] || {});
+      }
       if (name === 'InvokeLLM' || /llm|chat|invoke|reason|complete|generat|respond|answer/i.test(name)) {
         return chatFromPrompt(extractPrompt(args[0]));
       }
@@ -208,7 +229,12 @@ const functions = {
         body.file_paths = getSourceFilePaths().filter((p) => !p.startsWith('src/components/ui/'));
       } catch {}
     }
-    return { data: await callAtlas(action, body) };
+    const data = await callAtlas(action, body);
+    // An approved change that reached GitHub gets tested and put live automatically.
+    if (action === 'genesis-write' && data?.success && data.pr_number) {
+      import('@/lib/shipChange').then(({ shipChange }) => shipChange(data.pr_number, body.target_file)).catch(() => {});
+    }
+    return { data };
   },
 };
 

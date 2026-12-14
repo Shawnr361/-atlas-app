@@ -88,3 +88,21 @@ export async function openPR(branch, base, title, body) {
     body: JSON.stringify({ title, head: branch, base: base || defaultBranch(), body }),
   });
 }
+
+export async function getPR(number) {
+  return ghFetch(`/pulls/${number}`);
+}
+
+// Vercel posts a commit status named "Vercel" once it has built a commit.
+export async function getVercelBuildState(sha) {
+  const combined = await ghFetch(`/commits/${sha}/status`);
+  const st = (combined.statuses || []).find((s) => /vercel/i.test(s.context || ''));
+  return st ? st.state : 'pending'; // success | failure | error | pending
+}
+
+export async function mergePR(number, title) {
+  return ghFetch(`/pulls/${number}/merge`, {
+    method: 'PUT',
+    body: JSON.stringify({ merge_method: 'squash', commit_title: title }),
+  });
+}
