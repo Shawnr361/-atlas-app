@@ -41,6 +41,27 @@ export function useResizablePanel(storageKey, defaultSize, opts = {}) {
     } catch {}
   }, [size, storageKey]);
 
+  // === Programmatic resize — lets a voice/text command ("expand this",
+  // "make it bigger", "shrink it") actually resize the open panel. The panel
+  // listens for a global 'atlas-panel-resize' event; a matching (or keyless)
+  // event grows, shrinks, maximises or restores it. This is what makes
+  // "expand the pop-up" work instead of doing nothing.
+  useEffect(() => {
+    const onCmd = (e) => {
+      const d = e.detail || {};
+      if (d.key && d.key !== storageKey) return;
+      setSize((prev) => {
+        if (d.mode === 'max') return fit({ w: window.innerWidth - 16, h: window.innerHeight - 96 });
+        if (d.mode === 'min') return fit({ w: defaultSize.w, h: defaultSize.h });
+        const factor = d.factor || 1.3;
+        return fit({ w: prev.w * factor, h: prev.h * factor });
+      });
+    };
+    window.addEventListener('atlas-panel-resize', onCmd);
+    return () => window.removeEventListener('atlas-panel-resize', onCmd);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [storageKey]);
+
   // === Drag-resize via edge/corner handles ===
   const resizingRef = useRef(null);
   const startPosRef = useRef(null);

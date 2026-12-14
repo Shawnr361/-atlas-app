@@ -30,6 +30,8 @@ import VitalSigns from '@/components/atlas/VitalSigns';
 import ThinkingScreen from '@/components/atlas/ThinkingScreen';
 import ContentScreen from '@/components/atlas/ContentScreen';
 import { detectTaskType, executeTask } from '@/lib/taskExecutor';
+import { detectSandboxIntent } from '@/lib/sandboxIntent';
+import { runInSandbox, describeRun } from '@/lib/codeSandbox';
 import { detectToolNeed, executeTool } from '@/lib/toolEngine';
 import { runHackingTool } from '@/lib/hackToolRunner';
 import { detectCameraIntent } from '@/lib/cameraIntent';
@@ -946,6 +948,23 @@ export default function PersistentOrb() {
         setTextInput('');
         return;
       }
+      if (actionCmd.action === 'resizePanel') {
+        // Only treat this as a resize when a panel is actually open in front of
+        // the user. Otherwise let the word ("expand", "bigger"...) flow on to a
+        // normal conversation so Atlas doesn't do something invisible.
+        const panelOpen = deliveredContent || showCamera || showVitalsDashboard;
+        if (panelOpen) {
+          window.dispatchEvent(new CustomEvent('atlas-panel-resize', { detail: { mode: actionCmd.mode } }));
+          setUserMessage('');
+          setVizType('expressive');
+          const msg = actionCmd.mode === 'max' ? 'Expanding it for you.' : 'Shrinking it back down.';
+          setResponse(msg);
+          speak(msg);
+          setTextInput('');
+          return;
+        }
+        // No panel open — fall through to normal handling.
+      }
     }
 
     const settingChange = detectSettingChange(text);
@@ -1486,6 +1505,32 @@ export default function PersistentOrb() {
       } catch (e) {
         // Tool failed — fall through to main pipeline
       }
+    }
+
+    // === CODE SANDBOX — ATLAS actually RUNS code in an isolated worker and
+    // reports the real output or the real error, so she can test before she
+    // states a fact. "run this: return 2+2", "test this code ```...```".
+    const sandboxReq = detectSandboxIntent(text);
+    if (sandboxReq) {
+      setVizType('expressive');
+      setUserMessage('');
+      setThinkingSteps(['Running your code in the sandbox...']);
+      const run = await runInSandbox(sandboxReq.code, { timeoutMs: 3000 });
+      setThinkingSteps([]);
+      const msg = describeRun(run);
+      setResponse(msg);
+      speak(msg);
+      const resultBlock = run.ok
+        ? (run.result === undefined ? '(no return value)' : (typeof run.result === 'string' ? run.result : JSON.stringify(run.result, null, 2)))
+        : run.error;
+      setDeliveredContent({
+        type: 'code',
+        language: 'text',
+        title: run.ok ? 'Sandbox run — success' : 'Sandbox run — error',
+        code: `CODE:\n${sandboxReq.code}\n\n${run.ok ? 'RESULT:' : 'ERROR:'}\n${resultBlock}${run.logs?.length ? `\n\nCONSOLE:\n${run.logs.join('\n')}` : ''}\n\nRan in ${run.ms}ms, no network access.`,
+      });
+      setTextInput('');
+      return;
     }
 
     // === TASK EXECUTION — ATLAS actually does things, not just talks.

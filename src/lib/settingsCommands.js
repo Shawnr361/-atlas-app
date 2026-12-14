@@ -129,6 +129,20 @@ export function detectActionCommand(text) {
       /\b(stats?|vitals?)\b\s*(please|now)?\s*$/.test(q))
     return { action: 'showVitals' };
 
+  // Resize the open pop-up / content panel. Only acted on when a panel is
+  // actually open (the caller checks that), so "expand it", "make it bigger",
+  // "full screen", "shrink it" resize the screen in front of them. "expand on
+  // that" is excluded so it still reads as conversation.
+  if (/\bexpand on\b|\bexpand upon\b/.test(q)) {
+    // conversational — not a resize
+  } else if (/\b(expand|enlarge|maximi[sz]e|full\s*screen|fullscreen|bigger|grow|zoom in)\b/.test(q)
+      || /\bmake (it|this|that|the (screen|panel|pop\s*up|popup|window)) (bigger|larger|full)\b/.test(q)) {
+    return { action: 'resizePanel', mode: 'max' };
+  } else if (/\b(shrink|minimi[sz]e|smaller|zoom out)\b/.test(q)
+      || /\bmake (it|this|that|the (screen|panel|pop\s*up|popup|window)) smaller\b/.test(q)) {
+    return { action: 'resizePanel', mode: 'min' };
+  }
+
   return null;
 }
 
