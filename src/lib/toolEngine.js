@@ -23,6 +23,11 @@ import {
 export function detectToolNeed(text) {
   if (!text || typeof text !== 'string') return null;
 
+  // Crawl a website: a web address plus a word like crawl, scrape, read, summarise
+  if (extractSiteUrl(text) && /\b(crawl|scrape|spider|read|summari[sz]e|go through|analy[sz]e|check out|what'?s on|what is on|explore|dig into)\b/i.test(text)) {
+    return 'crawl';
+  }
+
   // Math patterns: "what is 5+3", "calculate", "math", etc.
   if (/\b(calculate|compute|math|what is|equals|plus|minus|times|divide|add|subtract|multiply|fibonacci|factorial)\b/i.test(text)) {
     return 'math';
@@ -52,6 +57,7 @@ export function detectToolNeed(text) {
 export async function executeTool(text, toolType, onStep) {
   if (toolType === 'math') return executeMathTool(text, onStep);
   if (toolType === 'research') return executeResearchTool(text, onStep);
+  if (toolType === 'crawl') return executeCrawlTool(text, onStep);
   if (toolType === 'data') return executeDataTool(text, onStep);
   if (toolType === 'netrecon') return executeNetReconTool(text, onStep);
   return null;
@@ -91,14 +97,50 @@ async function executeResearchTool(text, onStep) {
     });
     const data = await res.json();
     if (data?.success) {
-      onStep?.('Research complete.');
+      onStep?.(data.sources?.length ? `Read ${data.sources.length} source(s).` : 'Research complete.');
+      const list = (data.sources || []).filter((s) => s.url).map((s, i) => `[${i + 1}] ${s.title} - ${s.url}`).join('\n');
       return {
         response: data.response,
-        content: { type: 'text', content: data.response },
+        content: { type: 'text', content: list ? `${data.response}\n\nSources:\n${list}` : data.response },
       };
     }
   } catch (e) {
     console.error('[TOOL] Research failed:', e?.message || e);
+  }
+  return null;
+}
+
+// === CRAWL TOOL — reads a website (same site, up to 8 pages) and answers ===
+export function extractSiteUrl(text) {
+  if (!text) return null;
+  const full = text.match(/https?:\/\/[^\s<>"')]+/i);
+  if (full) return full[0].replace(/[.,;:!?]+$/, '');
+  const bare = text.match(/\b((?:[a-z0-9-]+\.)+(?:com|org|net|io|ng|co|ai|app|dev|edu|gov|info|uk|co\.uk|com\.ng|me|tv|xyz)(?:\/[^\s]*)?)\b/i);
+  return bare ? `https://${bare[1].replace(/[.,;:!?]+$/, '')}` : null;
+}
+
+async function executeCrawlTool(text, onStep) {
+  const url = extractSiteUrl(text);
+  if (!url) return null;
+  onStep?.(`Crawling ${url.replace(/^https?:\/\//, '')}...`);
+  try {
+    const res = await fetch('/api/tools', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'crawl', url, question: text, maxPages: 8 }),
+    });
+    const data = await res.json();
+    if (data?.success) {
+      onStep?.(`Read ${data.pages.length} page(s).`);
+      const list = data.pages.map((p, i) => `[${i + 1}] ${p.title || p.url} - ${p.url}`).join('\n');
+      return {
+        response: data.response,
+        content: { type: 'text', content: `${data.response}\n\nPages read:\n${list}` },
+      };
+    }
+    if (data?.error) return { response: data.error, content: { type: 'text', content: data.error } };
+  } catch (e) {
+    console.error('[TOOL] Crawl failed:', e?.message || e);
   }
   return null;
 }

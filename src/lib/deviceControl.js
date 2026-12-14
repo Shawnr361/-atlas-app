@@ -16,6 +16,17 @@ export function detectDeviceControl(text) {
   if (!text || typeof text !== 'string') return null;
   const q = text.toLowerCase();
 
+  // === OPERATE THE PHONE / OTHER APPS — not possible from a web app ===
+  if (/\b(control|operate|take over|drive|tap|swipe|scroll|press buttons?)\b.*\b(my phone|the phone|my device|devices?|other apps?|my apps|apps on|screen)\b/.test(q) &&
+      !/\b(open|launch|start)\b/.test(q)) {
+    return {
+      url: null,
+      label: 'Operate the phone',
+      description: null,
+      message: "I can't tap, swipe or type inside other apps yet. I run as a web app, and phones only let a native app do that, through Android's accessibility access. What I can do now: open apps, start calls and texts, open websites, use your camera and read websites. Operating apps for you needs an Android companion app for me, which is a bigger build.",
+    };
+  }
+
   // === RECEIVE/ANSWER CALLS — not possible from a web app ===
   if (/\b(receive|answer|intercept)\s+(calls?|phone calls?|incoming)\b/.test(q) ||
       /\b(incoming calls?|call receiving)\b/.test(q)) {

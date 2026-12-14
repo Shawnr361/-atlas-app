@@ -1,5 +1,6 @@
 import { requireOwner } from './_lib/gate.js';
 import { llm } from './_lib/llm.js';
+import { safeFetch } from './_lib/web.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'POST only' });
@@ -33,10 +34,10 @@ async function handleGmail(payload, res) {
 async function handleProxy(payload, res) {
   const { url } = payload;
   if (!url) return res.status(200).json({ success: false, error: 'url is required.' });
-  const r = await fetch(url, { redirect: 'follow', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; ATLAS-Browser/1.0)' } });
+  // Public sites only, with a time and size limit (never private addresses)
+  const r = await safeFetch(url, { timeoutMs: 12000, maxBytes: 500000 });
   if (!r.ok) return res.status(200).json({ success: false, error: `Upstream returned ${r.status}` });
-  const html = await r.text();
-  return res.status(200).json({ success: true, html: html.slice(0, 500000) });
+  return res.status(200).json({ success: true, html: r.body, url: r.url });
 }
 
 async function handleBridge(payload, res) {

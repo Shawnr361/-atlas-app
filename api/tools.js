@@ -3,6 +3,7 @@ import { llm } from './_lib/llm.js';
 import { ghFetch, isConfigured, getFileContent, getReadme } from './_lib/github.js';
 import dns from 'node:dns/promises';
 import net from 'node:net';
+import { crawl, webLookup, safeFetch, htmlToText, pageTitle } from './_lib/web.js';
 
 const COMMON_PORTS = [21, 22, 23, 25, 53, 80, 110, 143, 443, 3306, 5432, 6379, 8080, 8443];
 
@@ -28,6 +29,8 @@ export default async function handler(req, res) {
     switch (action) {
       case 'research':
         return await handleResearch(payload, res);
+      case 'crawl':
+        return await handleCrawl(payload, res);
       case 'net-recon':
         return await handleNetRecon(payload, res);
       case 'scan-codebase':
@@ -42,13 +45,62 @@ export default async function handler(req, res) {
   }
 }
 
+// Research with real sources: free lookups (Wikipedia + DuckDuckGo instant
+// answers), reads the top pages, then answers with numbered sources.
 async function handleResearch(payload, res) {
-  const { query } = payload;
+  const query = String(payload.query || '').slice(0, 500);
+  if (!query) return res.status(200).json({ success: false, error: 'query is required.' });
+  const topic = query
+    .replace(/\b(please|can you|could you|research|find out|look up|search for|search|tell me|about|what do you know about|the latest on|latest|news on)\b/gi, ' ')
+    .replace(/\s+/g, ' ').trim() || query;
+
+  const hits = await webLookup(topic, { limit: 4 });
+  const pages = await Promise.all(hits.filter((h) => h.url).slice(0, 3).map(async (h) => {
+    try {
+      const r = await safeFetch(h.url, { timeoutMs: 7000 });
+      return { ...h, text: r.ok ? htmlToText(r.body, 3000) : h.snippet };
+    } catch { return { ...h, text: h.snippet }; }
+  }));
+  const extra = hits.filter((h) => !pages.find((p) => p.url === h.url));
+  const sources = [...pages, ...extra].slice(0, 5);
+
+  const context = sources.length
+    ? sources.map((s, i) => `[${i + 1}] ${s.title} (${s.url || 'no link'})\n${(s.text || s.snippet || '').slice(0, 3000)}`).join('\n\n')
+    : 'No sources were found.';
   const response = await llm([
-    { role: 'system', content: "You are ATLAS's research assistant. Answer only with what you actually know; say clearly when you're not certain rather than guessing." },
-    { role: 'user', content: query || '' },
-  ]);
-  return res.status(200).json({ success: true, response });
+    { role: 'system', content: "You are ATLAS's research assistant. Answer the question using the numbered sources below, citing them like [1]. If the sources don't cover it, say so plainly and give only what you are confident about, marked as from your own knowledge. Keep it clear and conversational.\n\nSOURCES:\n" + context },
+    { role: 'user', content: query },
+  ], { budgetMs: 35000 });
+  return res.status(200).json({
+    success: true,
+    response,
+    sources: sources.map(({ title, url }) => ({ title, url })),
+  });
+}
+
+// Crawls a website the user names (same site only) and answers about it.
+async function handleCrawl(payload, res) {
+  const url = String(payload.url || '');
+  const question = String(payload.question || '').slice(0, 500);
+  const maxPages = Math.min(10, Math.max(1, Number(payload.maxPages) || 6));
+  if (!url) return res.status(200).json({ success: false, error: 'url is required.' });
+  const pages = await crawl(url, { maxPages, budgetMs: 22000 });
+  if (!pages.length) return res.status(200).json({ success: false, error: `I couldn't read ${url}. The site may block automated visitors or need a sign-in.` });
+  let summary = '';
+  try {
+    summary = await llm([
+      { role: 'system', content: 'You are ATLAS. You crawled the website pages below. Answer the user from these pages only, citing pages like [1]. If the pages are empty or blocked, say so.\n\n' +
+        pages.map((p, i) => `[${i + 1}] ${p.title} (${p.url})\n${p.text}`).join('\n\n').slice(0, 24000) },
+      { role: 'user', content: question || `Summarise what this website is about and the key information on it.` },
+    ], { budgetMs: 30000 });
+  } catch (e) {
+    summary = `I read ${pages.length} page(s) but couldn't summarise them just now: ${e.message}`;
+  }
+  return res.status(200).json({
+    success: true,
+    response: summary,
+    pages: pages.map(({ url: u, title, text }) => ({ url: u, title, chars: text.length })),
+  });
 }
 
 async function handleNetRecon(payload, res) {

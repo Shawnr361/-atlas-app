@@ -4,6 +4,7 @@ import { X, Mic, Settings, ArrowUp, Loader2, Paperclip, Square, Volume2 } from '
 import ThreeOrb from '@/components/atlas/ThreeOrb';
 import OrbVisualizer from '@/components/atlas/OrbVisualizer';
 import ProgressiveText from '@/components/atlas/ProgressiveText';
+import { NOTIFY_REQUEST, requestNotifications, notifyIfAway, holdScreenAwake } from '@/lib/backgroundMode';
 import SettingsPanel from '@/components/atlas/SettingsPanel';
 import { base44 } from '@/api/base44Client';
 import { detectCreatorAccess } from '@/lib/creatorAccess';
@@ -198,6 +199,9 @@ export default function PersistentOrb() {
 
   const speak = useCallback((text, opts = {}) => {
     if (!text) return;
+    // Reply finished while you were in another app or tab: let you know
+    holdScreenAwake(false);
+    if (!opts.force) notifyIfAway('ATLAS replied', text);
     let autoRead = false;
     try { autoRead = localStorage.getItem('atlas_auto_read') === '1'; } catch {}
     if (!opts.force && !voiceTurnRef.current && !autoRead) {
@@ -2163,6 +2167,20 @@ export default function PersistentOrb() {
       handleFileSubmit(file, msg);
     } else {
       voiceTurnRef.current = false;
+      if (NOTIFY_REQUEST.test(textInput)) {
+        // Ask now, while it's still part of your tap
+        requestNotifications().then((perm) => {
+          const msg = perm === 'granted'
+            ? "Background mode is on. Keep me open, switch to any app, and I'll send you a notification when a reply is ready. For a home-screen icon, use your browser's menu and pick Add to Home screen or Install app."
+            : perm === 'unsupported'
+              ? "This browser doesn't support notifications. On Android use Chrome; on iPhone, add me to your home screen first, then ask again."
+              : "Notifications are blocked for this site. You can allow them in your browser's site settings, then ask me again.";
+          setUserMessage(''); setResponse(msg); setVizType('expressive'); speak(msg); setOrbState('idle');
+        });
+        setTextInput('');
+        return;
+      }
+      holdScreenAwake(true);
       handleInput(textInput);
     }
   };

@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { X, Loader2, Zap, AlertCircle, Camera, GripVertical } from 'lucide-react';
+import { X, Loader2, Zap, AlertCircle, Camera, GripVertical, ScanEye } from 'lucide-react';
+import { loadDetector, detectFrame, describeObjects } from '@/lib/liveDetector';
 import { base44 } from '@/api/base44Client';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { useSmoothDrag } from '@/hooks/useSmoothDrag';
@@ -13,6 +14,12 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
   const [analyzing, setAnalyzing] = useState(false);
   const [capturedImage, setCapturedImage] = useState(null);
   const [error, setError] = useState('');
+  // Live object detection (in the browser, nothing uploaded)
+  const overlayRef = useRef(null);
+  const liveObjectsRef = useRef([]);
+  const [liveOn, setLiveOn] = useState(true);
+  const [detectorState, setDetectorState] = useState('idle'); // idle | loading | ready | failed
+  const [liveObjects, setLiveObjects] = useState([]);
 
   const { size, startResize, pinchHandlers } = useResizablePanel(
     'atlas_panel_camera',
@@ -65,6 +72,73 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
     };
   }, []);
 
+  useEffect(() => {
+    if (!streaming || !liveOn || capturedImage) {
+      const c = overlayRef.current;
+      if (c) c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
+      return;
+    }
+    let stop = false;
+    let timer = null;
+    let model = null;
+    setDetectorState((s) => (s === 'ready' ? s : 'loading'));
+
+    const draw = (objects) => {
+      const video = videoRef.current;
+      const canvas = overlayRef.current;
+      if (!video || !canvas) return;
+      const cw = video.clientWidth, ch = video.clientHeight;
+      const vw = video.videoWidth || 1, vh = video.videoHeight || 1;
+      if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, cw, ch);
+      // the video fills the box (object-cover), so map from video pixels
+      const scale = Math.max(cw / vw, ch / vh);
+      const ox = (cw - vw * scale) / 2, oy = (ch - vh * scale) / 2;
+      ctx.lineWidth = 2;
+      ctx.font = '600 11px ui-monospace, monospace';
+      objects.forEach((o) => {
+        const [x, y, w, h] = o.box;
+        const rx = ox + x * scale, ry = oy + y * scale, rw = w * scale, rh = h * scale;
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.95)';
+        ctx.shadowColor = 'rgba(34, 211, 238, 0.8)';
+        ctx.shadowBlur = 8;
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.shadowBlur = 0;
+        const tag = `${o.label} ${Math.round(o.score * 100)}%`;
+        const tw = ctx.measureText(tag).width + 8;
+        ctx.fillStyle = 'rgba(8, 47, 73, 0.85)';
+        ctx.fillRect(rx, Math.max(0, ry - 16), tw, 16);
+        ctx.fillStyle = '#a5f3fc';
+        ctx.fillText(tag, rx + 4, Math.max(11, ry - 4));
+      });
+    };
+
+    const loop = async () => {
+      if (stop) return;
+      try {
+        const objects = await detectFrame(model, videoRef.current, 0.5);
+        if (stop) return;
+        liveObjectsRef.current = objects;
+        setLiveObjects(objects);
+        draw(objects);
+      } catch {}
+      // about 4 checks a second keeps phones cool
+      timer = setTimeout(loop, 250);
+    };
+
+    loadDetector()
+      .then((m) => {
+        if (stop) return;
+        model = m;
+        setDetectorState('ready');
+        loop();
+      })
+      .catch(() => { if (!stop) setDetectorState('failed'); });
+
+    return () => { stop = true; if (timer) clearTimeout(timer); };
+  }, [streaming, liveOn, capturedImage]);
+
   const captureAndAnalyze = useCallback(async () => {
     if (!streaming || analyzing) return;
     setAnalyzing(true);
@@ -104,8 +178,10 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
       const fileUrl = uploadRes.file_url;
 
       setThinkingSteps(['Identifying objects and researching...']);
+      const seen = describeObjects(liveObjectsRef.current || []);
       const llmRes = await base44.integrations.Core.InvokeLLM({
         prompt:
+          (seen ? `ATLAS's live detector on the phone currently sees: ${seen}. ` : '') +
           'You are ATLAS, an AI assistant with a camera. Analyze this image and: ' +
           '1) Identify ALL significant objects visible. ' +
           '2) For each object, provide a brief but informative research insight — something educational, interesting, or useful. ' +
@@ -194,7 +270,29 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
               {capturedImage ? (
                 <img src={capturedImage} alt="Captured frame" className="max-w-full max-h-full object-contain" />
               ) : (
-                <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+                <div className="relative w-full h-full">
+                  <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
+                  <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
+                  <div className="absolute top-2 left-2 right-2 flex flex-wrap gap-1 pointer-events-none">
+                    {liveOn && detectorState === 'loading' && (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-900/80 text-[9px] font-mono text-cyan-300 tracking-wider">Loading object detector...</span>
+                    )}
+                    {liveOn && detectorState === 'failed' && (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-900/80 text-[9px] font-mono text-amber-300 tracking-wider">Live detection could not load</span>
+                    )}
+                    {liveOn && detectorState === 'ready' && liveObjects.length === 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-900/80 text-[9px] font-mono text-cyan-300/70 tracking-wider">Scanning...</span>
+                    )}
+                  </div>
+                  <button
+                    onClick={(e) => { e.stopPropagation(); setLiveOn((v) => !v); }}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    className={`absolute bottom-2 right-2 px-2 py-1 rounded-full text-[9px] font-mono tracking-wider uppercase flex items-center gap-1 border ${liveOn ? 'bg-cyan-500/30 border-cyan-400/50 text-cyan-100' : 'bg-slate-900/80 border-slate-500/40 text-slate-300'}`}
+                    aria-label={liveOn ? 'Turn live detection off' : 'Turn live detection on'}
+                  >
+                    <ScanEye className="w-3 h-3" /> {liveOn ? 'Live on' : 'Live off'}
+                  </button>
+                </div>
               )}
             </div>
 
@@ -217,8 +315,11 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
                   >
                     <Zap className="w-5 h-5 text-white" />
                   </button>
+                  <span className="text-[10px] text-cyan-100/90 text-center px-4 min-h-[14px]">
+                    {liveOn && liveObjects.length ? `I can see ${describeObjects(liveObjects)}` : ''}
+                  </span>
                   <span className="text-[9px] font-mono text-white/50 tracking-[0.3em] uppercase">
-                    Tap to capture & identify
+                    Tap for a deeper look
                   </span>
                 </>
               )}
