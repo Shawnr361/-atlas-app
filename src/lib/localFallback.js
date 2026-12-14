@@ -53,6 +53,9 @@ export function needsInternetSearch(query) {
     /\bhow (many|much|long|tall|old) (is|are|was|were) /,
     /\b(define|definition of) /,
     /\b(history of|origin of) /,
+    // Lookups that need real results (contacts, firms, places) — must ground, not boast
+    /\b(find|list|search for|look up|look for|recommend|suggest|get me|show me|give me)\b.*\b(realtor|developer|agent|agency|firm|company|companies|business|vendor|supplier|contact|contacts|service|services|place|places|restaurant|hotel|school|hospital|shop|store|number|email|website|near me|around|in )\b/,
+    /\b(list of|names of|contacts of|phone numbers?|websites?)\b/,
   ];
   return patterns.some((p) => p.test(q));
 }
@@ -72,6 +75,8 @@ ${brainContext ? brainContext + '\n\n' : ''}${context ? context + '\n\n' : ''}${
 VERIFICATION RULE: Never fabricate. If the search results don't contain the answer, say "I couldn't find verified info on that" — don't guess. Only state facts you can confirm from the search.
 
 OUTPUT RULE: Your response text must be clean spoken words only. NEVER include bracketed stage directions like "[Displaying: ...]" or "[Nanobots shift...]" or "[Scene: ...]". Do not narrate visuals — they are handled automatically.
+
+LIST RULE: If the user asked you to find or list things (realtors, companies, contacts, places), write every item out in full right here in your reply, numbered, with whatever details you found (name, what they do, phone or website). This reply is the only place the user sees them, so never say "check the screen" or claim you put a list anywhere else. If the search found nothing usable, say so plainly instead of inventing entries.
 
 Message: "${query}"`;
 
@@ -106,6 +111,8 @@ CONVERSATION RULE: If the user is just checking in casually (like "what's going 
 VERIFICATION RULE: Never fabricate. If you don't know something, say "I'm not sure about that" or "I don't know" — don't guess or make things up. Only state facts you're confident about.
 
 OUTPUT RULE: Your response text must be clean spoken words only. NEVER include bracketed stage directions like "[Displaying: ...]" or "[Nanobots shift...]" or "[Scene: ...]". Do not narrate visuals — they are handled automatically. If you want to show code, just say "I've prepared the code for your review" — the code displays in a separate panel automatically.
+
+HONESTY RULE (never break): You have no separate screen, panel or document to put a list, contacts or results on, and you cannot do background work after you reply. So NEVER say "check the screen", "I packed/prepared the list", "see what I carried for you", or claim you saved, sent, displayed or finished anything you did not actually put in this reply. If someone asks you to find realtors, contacts, companies or similar and you were not given live search results, say plainly that you could not look it up this time — do not pretend you did. If you do have the items, write every one of them out in full right here in your reply; the reply text is the only place the user sees them.
 
 Message: "${query}"`;
 

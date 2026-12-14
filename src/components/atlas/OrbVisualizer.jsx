@@ -134,8 +134,8 @@ export default function OrbVisualizer({ vizType, simParams, responseText, onErro
         }
       }
     }
-    // Scale viz content so it fills the screen prominently
-    vizGroup.scale.setScalar(1.4);
+    // Scale viz content so it reads clearly without spilling across the screen
+    vizGroup.scale.setScalar(1.05);
 
     scene.add(vizGroup);
 
@@ -145,7 +145,7 @@ export default function OrbVisualizer({ vizType, simParams, responseText, onErro
     // Every render gets a new nanobot genome; ones shown with a reply count
     // toward the swarm's growth.
     const livingCore = buildLivingCore(nextGenome({ record: !!responseText }));
-    livingCore.scale.setScalar(1.1); // larger — dominates the screen
+    livingCore.scale.setScalar(0.7); // kept tighter so the swarm doesn't scatter across the screen
     scene.add(livingCore);
 
     // No 3D text caption — the cinematic subtitle (ProgressiveText in PersistentOrb)
@@ -246,7 +246,7 @@ export default function OrbVisualizer({ vizType, simParams, responseText, onErro
       // Group entry animation — fills the screen prominently
       const entry = Math.min(1, t / 0.8);
       const eased = 1 - Math.pow(1 - entry, 3);
-      vizGroup.scale.setScalar(eased * 1.4);
+      vizGroup.scale.setScalar(eased * 1.05);
 
       // === Living core — always animating, giving the orb life ===
       animateLivingCore(livingCore, t, dt, pointer, energyRef.current);
