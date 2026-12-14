@@ -25,11 +25,15 @@ export const hasKey = () => hasOpenRouter() || hasGemini();
 // It takes over when OpenRouter's free allowance runs out or its models fail, and it is
 // tried first for pictures because it reads photos well. Chain ids look like "gemini:<model>".
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-const GEMINI_FALLBACK = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
-let geminiCache = { at: 0, ids: [] };
-async function geminiModels() {
-  if (!hasGemini()) return [];
-  if (geminiCache.ids.length && Date.now() - geminiCache.at < LIST_TTL) return geminiCache.ids;
+const GEMINI_FALLBACK = { flash: ['gemini-2.5-flash'], lite: ['gemini-2.5-flash-lite'], gemma: [] };
+// Google's free tier gives each model its own small daily allowance (Flash: 20 a day),
+// so Atlas keeps several: the two newest Flash, the two newest Flash-Lite (fast, about
+// 1.5 s for a picture) and one Gemma as a last resort. "-latest" aliases are left out
+// because they share an allowance with the model they point to.
+let geminiCache = { at: 0, groups: null };
+async function geminiGroups() {
+  if (!hasGemini()) return { flash: [], lite: [], gemma: [] };
+  if (geminiCache.groups && Date.now() - geminiCache.at < LIST_TTL) return geminiCache.groups;
   try {
     const ctrl = new AbortController();
     const cap = setTimeout(() => ctrl.abort(), 5000);
@@ -38,17 +42,40 @@ async function geminiModels() {
     const j = await r.json();
     const names = (j?.models || [])
       .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
-      .map((m) => String(m.name || '').replace(/^models\//, ''))
-      .filter((n) => /^gemini-(\d+(\.\d+)?-)?flash(-lite)?(-latest)?$/.test(n));
-    const ver = (n) => Number((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
-    // Newest full Flash first, then Lite; "latest" aliases sort with the newest.
-    names.sort((a, b) => (/-lite/.test(a) - /-lite/.test(b)) || ((ver(b) || 99) - (ver(a) || 99)));
-    const ids = [...new Set(names)].slice(0, 3);
-    if (ids.length) geminiCache = { at: Date.now(), ids };
+      .map((m) => String(m.name || '').replace(/^models\//, ''));
+    const ver = (n) => Number((n.match(/^gem(?:ini|ma)-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+    const newest = (re, n) => names.filter((x) => re.test(x)).sort((a, b) => ver(b) - ver(a) || a.localeCompare(b)).slice(0, n);
+    const groups = {
+      flash: newest(/^gemini-\d+(\.\d+)?-flash$/, 2),
+      lite: newest(/^gemini-\d+(\.\d+)?-flash-lite$/, 2),
+      gemma: newest(/^gemma-\d+[a-z0-9.-]*-a\d+b-it$/, 1),
+    };
+    if (groups.flash.length || groups.lite.length) geminiCache = { at: Date.now(), groups };
   } catch {}
-  return geminiCache.ids.length ? geminiCache.ids : GEMINI_FALLBACK;
+  return geminiCache.groups || GEMINI_FALLBACK;
 }
-const geminiChain = async () => (await geminiModels()).map((m) => `gemini:${m}`);
+async function geminiModels(order = 'chat') {
+  const g = await geminiGroups();
+  const list = order === 'quick' ? [...g.lite, ...g.flash, ...g.gemma] : [...g.flash, ...g.lite, ...g.gemma];
+  return list.filter((m) => !googleOut(m));
+}
+const geminiChain = async (order) => (await geminiModels(order)).map((m) => `gemini:${m}`);
+export async function googleModelList() { const g = await geminiGroups(); return [...g.flash, ...g.lite, ...g.gemma]; }
+
+// A Google model that says its daily allowance is used is skipped until Google says to
+// retry (it resets at midnight Pacific, 9 AM Kaduna); a per-minute limit is skipped for a minute.
+const googleOutUntil = new Map();
+const googleOut = (m) => (googleOutUntil.get(m) || 0) > Date.now();
+function noteGoogleLimit(model, text) {
+  const m = String(model).replace(/^gemini:/, '');
+  const t = String(text || '');
+  const h = Number((t.match(/retry in (?:(\d+)h)?/i) || [])[1] || 0);
+  const mi = Number((t.match(/retry in (?:\d+h)?(\d+)m/i) || [])[1] || 0);
+  const se = Number((t.match(/retry in (?:\d+h)?(?:\d+m)?([\d.]+)s/i) || [])[1] || 0);
+  let wait = (h * 3600 + mi * 60 + se) * 1000;
+  if (!wait) wait = /per ?day|PerDay/i.test(t) ? 3 * 3600 * 1000 : 60 * 1000;
+  googleOutUntil.set(m, Date.now() + Math.min(wait, 24 * 3600 * 1000));
+}
 
 // Times Google's models on one small picture, so the fastest settings can be chosen.
 // Runs only from the owner's self-test (at most once every 2 minutes).
@@ -185,8 +212,8 @@ export async function visionChain(preferred) {
   const pick = preferred && (!byId.size || takesImages(byId.get(preferred))) ? preferred : null;
   const g = await geminiChain();
   const router = hasOpenRouter() ? [...live, 'openrouter/free'] : [];
-  const chain = [pick, ...g.slice(0, 2), ...router, ...g.slice(2)].filter(Boolean);
-  return [...new Set(chain)].filter((id) => !isDead(id) && !isBroke(id) && !freeOut(id)).slice(0, 6);
+  const chain = [pick, ...g, ...router].filter(Boolean);
+  return [...new Set(chain)].filter((id) => !isDead(id) && !isBroke(id) && !freeOut(id)).slice(0, 8);
 }
 
 export async function modelChain(preferred) {
@@ -220,11 +247,13 @@ async function callOne(model, messages, opts) {
       headers: { Authorization: `Bearer ${process.env.GEMINI_API_KEY}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model: model.slice(7), messages, max_tokens: opts.max_tokens || 2048, temperature: opts.temperature ?? 0.6, ...extra }),
     });
-    let res = google ? await askGoogle({ reasoning_effort: 'low' }) : null;
+    // Full Flash thinks a little; Flash-Lite and Gemma take no thinking setting.
+    const thinks = google && /-flash$/.test(model);
+    let res = google ? await askGoogle(thinks ? { reasoning_effort: opts.quick ? 'minimal' : 'low' } : {}) : null;
     // Some Gemini models don't take the thinking setting; ask again without it.
     if (google && res.status === 400) {
       const t = await res.clone().text();
-      if (/reasoning|thinking/i.test(t)) res = await askGoogle({});
+      if (thinks && /reasoning|thinking|invalid argument/i.test(t)) res = await askGoogle({});
     }
     if (!google) res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -238,10 +267,12 @@ async function callOne(model, messages, opts) {
       body: JSON.stringify({ model, messages, max_tokens: opts.max_tokens || 2048, temperature: opts.temperature ?? 0.6 }),
     });
     const text = await res.text();
-    if (!res.ok) return { ok: false, status: res.status, error: `${model}: ${res.status} ${text.slice(0, 200)}` };
+    if (!res.ok) return { ok: false, status: res.status, error: `${model}: ${res.status} ${text.slice(0, 200)}`, detail: text.slice(0, 3000) };
     let data;
     try { data = JSON.parse(text); } catch { return { ok: false, error: `${model}: bad JSON` }; }
-    const reply = data?.choices?.[0]?.message?.content;
+    let reply = data?.choices?.[0]?.message?.content;
+    // Gemma sometimes writes its thinking inline; keep only the answer.
+    if (typeof reply === 'string' && /<thought>/i.test(reply)) reply = reply.replace(/<thought>[\s\S]*?(<\/thought>|$)/gi, '').trim();
     if (!reply) return { ok: false, error: `${model}: empty reply` };
     return { ok: true, reply, model: google ? model : (data.model || model) };
   } catch (e) {
@@ -256,16 +287,20 @@ export async function think(messages, opts = {}) {
   const tried = [];
   const deadline = Date.now() + (opts.budgetMs || 50000);
   const seeing = hasImages(messages);
-  const chain = seeing ? await visionChain(opts.model) : await modelChain(opts.model);
+  // Quick picture questions (the camera) go straight to Google's fastest picture models.
+  const quick = !!(opts.fast && seeing && hasGemini());
+  let chain = quick ? await geminiChain('quick') : seeing ? await visionChain(opts.model) : await modelChain(opts.model);
+  if (quick && !chain.length) chain = await visionChain(opts.model);
   for (let i = 0; i < chain.length; i++) {
     const model = chain[i];
+    if (String(model).startsWith('gemini:') && googleOut(model.slice(7))) { tried.push(`${model}: skipped, Google's allowance for it is used up`); continue; }
     // Once OpenRouter says today's free allowance is used, skip the other free models and go straight to Google.
     if (freeOut(model)) { tried.push(`${model}: skipped, free allowance used up`); continue; }
     const left = deadline - Date.now();
     if (left < 3000) { tried.push(`${model}: skipped, out of time`); break; }
     // Give each model a fair share of the time left, so one slow model can't use it all.
     const share = Math.max(8000, Math.floor(left / Math.min(3, chain.length - i)));
-    const r = await callOne(model, messages, { ...opts, timeoutMs: Math.min(opts.timeoutMs || 20000, share, left) });
+    const r = await callOne(model, messages, { ...opts, quick, timeoutMs: Math.min(opts.timeoutMs || 20000, share, left) });
     tried.push(r.ok ? model : r.error);
     if (r.ok) {
       // Tell the caller when the model Tee picked didn't answer and a free one stepped in.
@@ -278,6 +313,8 @@ export async function think(messages, opts = {}) {
       return { ...r, tried };
     }
     if (/free-models-per-day/i.test(r.error || '')) freeOutUntil = nextUtcMidnight();
+    if (String(model).startsWith('gemini:') && r.status === 429) noteGoogleLimit(model, r.detail || r.error);
+    if (String(model).startsWith('gemini:') && r.status === 503) googleOutUntil.set(model.slice(7), Date.now() + 2 * 60 * 1000);
     // A rejected key stops the chain only when no other provider is left to try.
     if (r.status === 401 || (String(model).startsWith('gemini:') && (r.status === 400 || r.status === 403) && /api.?key/i.test(r.error || ''))) {
       const other = chain.slice(i + 1).some((m) => String(m).startsWith('gemini:') !== String(model).startsWith('gemini:'));
@@ -290,6 +327,10 @@ export async function think(messages, opts = {}) {
     if (r.status === 402 && !String(model).endsWith(':free')) noCredit.set(model, Date.now());
   }
   // OpenRouter gives accounts with no credit a small number of free requests a day.
+  const routerOut = tried.some((t) => /free-models-per-day|free allowance used up/i.test(t)) || Date.now() < freeOutUntil;
+  if (routerOut && hasGemini() && (await googleModelList()).every((m) => googleOut(m))) {
+    return { ok: false, code: 'daily_limit', error: "I've used up today's free AI allowance on both OpenRouter and Google. Google's comes back at 9 AM and OpenRouter's at 1 AM Kaduna time.", tried };
+  }
   if (tried.some(t => /free-models-per-day/i.test(t)) && !tried.some((t) => /^gemini:/.test(t))) {
     return { ok: false, code: 'daily_limit', error: "I've used up today's free AI allowance. It resets at 1 AM Kaduna time.", tried };
   }
