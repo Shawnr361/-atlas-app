@@ -186,6 +186,10 @@ export async function think(messages, opts = {}) {
     if (!aboutImages && (r.status === 404 || (r.status === 400 && /not a valid model|no endpoints/i.test(r.error || '')))) dead.set(model, Date.now());
     if (r.status === 402 && !String(model).endsWith(':free')) noCredit.set(model, Date.now());
   }
+  // OpenRouter gives accounts with no credit a small number of free requests a day.
+  if (tried.some(t => /free-models-per-day/i.test(t))) {
+    return { ok: false, code: 'daily_limit', error: "I've used up today's free AI allowance. It resets at 1 AM Kaduna time.", tried };
+  }
   return { ok: false, code: 'all_failed', error: 'Every model in the chain failed.', tried };
 }
 

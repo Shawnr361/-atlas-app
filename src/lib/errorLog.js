@@ -28,6 +28,7 @@ export function clearErrorLog() {
  */
 export function plainError(text) {
   if (typeof text !== 'string' || !text.startsWith('⚠️')) return text;
+  if (/free-models-per-day|today's free AI allowance/i.test(text)) { logError(text); return "⚠️ I've used up today's free AI allowance. It resets at 1 AM Kaduna time."; }
   const technical = text.length > 160 || /[{}]|user_id|https?:\/\/|\b(404|429|500|502|503)\b|timed out/i.test(text);
   if (!technical) return text;
   logError(text);
