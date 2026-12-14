@@ -6,12 +6,15 @@ import { buildSimulation, animateSimElement, getSimGroupTransform } from '@/lib/
 import { generateSwarmTargetsAsync, generateSwarmTargets } from '@/lib/swarmSilhouette';
 import { matchReferenceSilhouette } from '@/lib/silhouetteLibrary';
 import { RENDERER_CONFIG, CAMERA_CONFIG, applyRendererQuality, getParticleTexture } from '@/lib/renderQuality';
-import { buildLivingCore, animateLivingCore } from '@/lib/livingNanobots';
+import { buildLivingCore, animateLivingCore, nextGenome } from '@/lib/livingNanobots';
 
 const CYAN = 0x06b6d4;
 
-export default function OrbVisualizer({ vizType, simParams, responseText, onError, onSimDebug }) {
+export default function OrbVisualizer({ vizType, simParams, responseText, onError, onSimDebug, orbState }) {
   const mountRef = useRef(null);
+  // Thinking and speaking raise the swarm's energy without rebuilding the scene
+  const energyRef = useRef(0);
+  energyRef.current = orbState === 'speaking' ? 1 : orbState === 'processing' ? 0.65 : orbState === 'listening' ? 0.35 : 0.1;
   const [swarmData, setSwarmData] = useState(null);
   const [generating, setGenerating] = useState(false);
 
@@ -136,7 +139,9 @@ export default function OrbVisualizer({ vizType, simParams, responseText, onErro
     // === Living nanobot core — always present at the orb's center ===
     // This gives ATLAS life: breathing, flowing, pulsing nanobots that
     // persist across all visualization states.
-    const livingCore = buildLivingCore();
+    // Every render gets a new nanobot genome; ones shown with a reply count
+    // toward the swarm's growth.
+    const livingCore = buildLivingCore(nextGenome({ record: !!responseText }));
     livingCore.scale.setScalar(1.1); // larger — dominates the screen
     scene.add(livingCore);
 
@@ -240,7 +245,7 @@ export default function OrbVisualizer({ vizType, simParams, responseText, onErro
       vizGroup.scale.setScalar(eased * 1.4);
 
       // === Living core — always animating, giving the orb life ===
-      animateLivingCore(livingCore, t, dt, pointer, 0);
+      animateLivingCore(livingCore, t, dt, pointer, energyRef.current);
 
       // Mouse smoothing
       mouse.x += (mouse.tx - mouse.x) * 0.05;

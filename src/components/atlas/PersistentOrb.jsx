@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Mic, Settings, ArrowUp, Loader2, Paperclip, Square } from 'lucide-react';
+import { X, Mic, Settings, ArrowUp, Loader2, Paperclip, Square, Volume2 } from 'lucide-react';
 import ThreeOrb from '@/components/atlas/ThreeOrb';
 import OrbVisualizer from '@/components/atlas/OrbVisualizer';
 import ProgressiveText from '@/components/atlas/ProgressiveText';
@@ -133,7 +133,12 @@ export default function PersistentOrb() {
   settingsRef.current = settings;
 
   // === Voice recognition — single speech-to-text system ===
+  // Was the last message spoken (mic) or typed? Spoken questions get a
+  // spoken answer; typed ones show the full reply to read, with a speaker
+  // button to hear it. 'atlas_auto_read' = '1' reads every reply aloud.
+  const voiceTurnRef = useRef(false);
   const handleFinalTranscript = useCallback((transcript) => {
+    voiceTurnRef.current = true;
     setOrbState('processing');
     handleInputRef.current(transcript);
   }, []);
@@ -191,7 +196,19 @@ export default function PersistentOrb() {
     }
   }, [orbState]);
 
-  const speak = useCallback((text) => {
+  const speak = useCallback((text, opts = {}) => {
+    if (!text) return;
+    let autoRead = false;
+    try { autoRead = localStorage.getItem('atlas_auto_read') === '1'; } catch {}
+    if (!opts.force && !voiceTurnRef.current && !autoRead) {
+      // Show-only: the full reply stays on screen to read. Nothing is said
+      // out loud and the reply is not hidden on a timer.
+      if (vizHoldTimerRef.current) { clearTimeout(vizHoldTimerRef.current); vizHoldTimerRef.current = null; }
+      setSpokenCharIndex(0);
+      setOrbState('idle');
+      setTimeout(() => setThinkingSteps([]), 1200);
+      return;
+    }
     const cleanText = text.replace(/[*_#`]/g, '');
     const wordCount = cleanText.split(/\s+/).length;
     // Pause voice recognition while ATLAS speaks — prevents echo
@@ -207,6 +224,8 @@ export default function PersistentOrb() {
 
     const scheduleDismiss = () => {
       if (vizHoldTimerRef.current) clearTimeout(vizHoldTimerRef.current);
+      // Read aloud from the speaker button: keep the reply up afterwards
+      if (opts.force) return;
       vizHoldTimerRef.current = setTimeout(() => {
         setResponse('');
         // Note: vizType is NOT cleared here — the 3D nanobot render persists
@@ -2070,6 +2089,7 @@ export default function PersistentOrb() {
   };
 
   const handleFileSubmit = async (file, message) => {
+    voiceTurnRef.current = false;
     resetInteractionState();
     setOrbState('processing');
     setActive(true);
@@ -2142,6 +2162,7 @@ export default function PersistentOrb() {
       setTextInput('');
       handleFileSubmit(file, msg);
     } else {
+      voiceTurnRef.current = false;
       handleInput(textInput);
     }
   };
@@ -2324,7 +2345,7 @@ export default function PersistentOrb() {
             exit={{ opacity: 0 }}
             transition={{ duration: 0.5 }}
           >
-            <OrbVisualizer vizType={vizType} simParams={simParams} responseText={response} onError={(msg) => setPipelineError(`Visual render error: ${msg}`)} onSimDebug={(info) => console.log('[SIM DEBUG]', info)} />
+            <OrbVisualizer vizType={vizType} simParams={simParams} responseText={response} orbState={orbState} onError={(msg) => setPipelineError(`Visual render error: ${msg}`)} onSimDebug={(info) => console.log('[SIM DEBUG]', info)} />
           </motion.div>
         )}
       </AnimatePresence>
@@ -2468,6 +2489,14 @@ export default function PersistentOrb() {
                       aria-label="Close response"
                     >
                       <X className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => { if (speaking) { stopSpeaking(); } else { speak(response, { force: true }); } }}
+                      className={`absolute top-9 right-2 z-10 w-6 h-6 rounded-full border flex items-center justify-center transition-colors shrink-0 ${speaking ? 'bg-purple-900/80 border-purple-400/50 text-purple-200' : 'bg-slate-900/80 border-cyan-500/30 text-cyan-400 hover:text-cyan-300 hover:bg-slate-800'}`}
+                      aria-label={speaking ? 'Stop reading aloud' : 'Read reply aloud'}
+                      title={speaking ? 'Stop' : 'Read aloud'}
+                    >
+                      {speaking ? <Square className="w-3 h-3" /> : <Volume2 className="w-3.5 h-3.5" />}
                     </button>
                     <div className="cinematic-caption overflow-y-auto scrollbar-thin pr-6" style={{ maxHeight: 'calc(40vh - 32px)' }}>
                       <ProgressiveText
