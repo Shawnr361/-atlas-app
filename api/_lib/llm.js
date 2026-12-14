@@ -55,15 +55,23 @@ const geminiChain = async () => (await geminiModels()).map((m) => `gemini:${m}`)
 export async function benchGoogle(image) {
   if (!hasGemini()) return { ok: false, error: 'no GEMINI_API_KEY' };
   let t = Date.now();
-  geminiCache.at = 0;
-  const ids = await geminiModels();
-  const out = { list_ms: Date.now() - t, models: ids, runs: [] };
+  let ids = [];
+  try {
+    const r = await fetch(`${GEMINI_BASE}/models?pageSize=200`, { headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY } });
+    const j = await r.json();
+    ids = (j?.models || []).filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''));
+  } catch {}
+  const all = ids;
+  const pick = (re, n) => all.filter((x) => re.test(x)).sort().reverse().slice(0, n);
+  ids = [...pick(/^gemini-[\d.]+-flash$/, 2), ...pick(/^gemini-[\d.]+-flash-lite$/, 2), ...pick(/^gemma-\d+[a-z0-9.-]*-it$/, 3)];
+  const out = { list_ms: Date.now() - t, all, models: ids, runs: [] };
   const msgs = [{ role: 'user', content: [
     { type: 'text', text: 'What shape and colour is in this picture? Answer in five words or fewer.' },
     { type: 'image_url', image_url: { url: image } },
   ] }];
   const jobs = [];
-  for (const m of ids.slice(0, 3)) for (const effort of (/-lite/.test(m) ? ['none', null] : ['none', 'minimal', 'low'])) {
+  for (const m of ids.slice(0, 3)) for (const effort of (/^gemma/.test(m) ? [null] : ['none'])) {
     jobs.push((async () => {
       const t0 = Date.now();
       try {
@@ -75,7 +83,7 @@ export async function benchGoogle(image) {
         const txt = await res.text();
         let reply = '';
         try { reply = JSON.parse(txt)?.choices?.[0]?.message?.content || ''; } catch {}
-        return { model: m, effort, status: res.status, ms: Date.now() - t0, reply: res.ok ? reply.slice(0, 60) : txt.slice(0, 120) };
+        return { model: m, effort, status: res.status, ms: Date.now() - t0, reply: res.ok ? reply.slice(0, 60) : txt.replace(/\s+/g, ' ').slice(0, 700) };
       } catch (e) { return { model: m, effort, status: 0, ms: Date.now() - t0, reply: String(e?.message || e) }; }
     })());
   }
