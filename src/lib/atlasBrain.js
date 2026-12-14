@@ -257,10 +257,15 @@ export async function handleMemoryCommand(cmd) {
   }
   const facts = listFacts();
   const talks = readColl('MemoryLog').length;
+  let where = 'on this phone';
+  try {
+    const { serverDataStatus } = await import('@/api/base44Client');
+    if (serverDataStatus() === 'on') where = 'in your database, so every device you use has them';
+  } catch {}
   if (!facts.length) {
-    return `You haven't asked me to remember anything yet, but I have notes from ${talks} past conversation${talks === 1 ? '' : 's'} on this phone. Say "remember that…" and I'll keep it.`;
+    return `You haven't asked me to remember anything yet, but I have notes from ${talks} past conversation${talks === 1 ? '' : 's'}, saved ${where}. Say "remember that…" and I'll keep it.`;
   }
-  return `Here's what you've asked me to remember:\n${facts.map((f) => '- ' + toYou(f.fact)).join('\n')}\n\nI also have notes from ${talks} past conversation${talks === 1 ? '' : 's'} on this phone.`;
+  return `Here's what you've asked me to remember:\n${facts.map((f) => '- ' + toYou(f.fact)).join('\n')}\n\nI also have notes from ${talks} past conversation${talks === 1 ? '' : 's'}. All of it is saved ${where}.`;
 }
 
 /**
