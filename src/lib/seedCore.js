@@ -35,6 +35,10 @@ const SKILLS = [
 
 // Skills added after the first restore. Each is added once, if it isn't there yet.
 const SKILLS_V2_MARK = 'seed_skills_v2';
+const SKILLS_V3_MARK = 'seed_skills_v3';
+const SKILLS_V3 = [
+  ['cybersecurity', 'Cybersecurity', 'Security', 'Teaches offensive and defensive security on targets you control: how exploits and defences work, CTF walkthroughs, lab setups, and recon tools (DNS, port scan, security headers, vuln scan) you can run from chat.', 2],
+];
 const SKILLS_V2 = [
   ['critical_thinking', 'Critical thinking', 'Research', 'Checks claims, weighs evidence, spots weak reasoning and bias, gives the strongest counter-argument and says how sure it is.', 2],
   ['quantum_engineering', 'Quantum engineering', 'Research', 'Explains qubits, gates, circuits, algorithms (Grover, Shor, QFT), error correction and quantum hardware, and designs circuits to run on the quantum simulator.', 2],
@@ -88,6 +92,14 @@ async function seedV2() {
         await base44.entities.Skill.create({ id, name, domain, description, level, status: 'Active', evolution_stage: 'Novice', success_rate: 0, usage_count: 0, built_in: true });
       }
       await base44.entities.AtlasMeta.create({ id: SKILLS_V2_MARK, seeded_at: new Date().toISOString() });
+    }
+    if (!(await base44.entities.AtlasMeta.get(SKILLS_V3_MARK))) {
+      for (const [key, name, domain, description, level] of SKILLS_V3) {
+        const id = `skill_builtin_${key}`;
+        if (await base44.entities.Skill.get(id)) continue;
+        await base44.entities.Skill.create({ id, name, domain, description, level, status: 'Active', evolution_stage: 'Novice', success_rate: 0, usage_count: 0, built_in: true });
+      }
+      await base44.entities.AtlasMeta.create({ id: SKILLS_V3_MARK, seeded_at: new Date().toISOString() });
     }
     if (!(await base44.entities.AtlasMeta.get(CAPS_V2_MARK))) {
       for (const [key, name, type, description, source] of CAPABILITIES_V2) {
