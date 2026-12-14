@@ -917,6 +917,21 @@ export default function PersistentOrb() {
       return;
     }
 
+    // === TIME / DATE — answered straight away from a checked clock, with the
+    // weather render, and no web search or sources.
+    try {
+      const { asyncSimpleResponse } = await import('@/lib/simpleResponder');
+      const timeAns = await asyncSimpleResponse(text);
+      if (timeAns) {
+        setUserMessage('');
+        setVizType(timeAns.vizType);
+        setResponse(timeAns.text);
+        speak(timeAns.text);
+        setTextInput('');
+        return;
+      }
+    } catch {}
+
     // === NETWORK ACCESS — "connect to [service]", "authenticate with [API]",
     // "log into [app]", "link my [service] account". ATLAS prompts for
     // permission, then opens her in-built browser to complete the handshake.
@@ -2623,11 +2638,11 @@ export default function PersistentOrb() {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0 }}
-            className="fixed left-1/2 -translate-x-1/2 bottom-36 z-40 w-[min(92vw,560px)] pointer-events-none"
+            className="fixed inset-x-0 top-[22%] z-40 flex justify-center px-4 pointer-events-none"
           >
-            <div className="rounded-2xl border border-cyan-400/20 bg-slate-950/30 backdrop-blur-md px-4 py-3 text-center" style={{ boxShadow: '0 0 24px rgba(6,182,212,0.12)' }}>
+            <div className="w-full max-w-[560px] rounded-2xl border border-cyan-400/20 bg-slate-950/25 backdrop-blur-md px-5 py-4 text-center" style={{ boxShadow: '0 0 24px rgba(6,182,212,0.12)' }}>
               <div className="text-[9px] font-mono tracking-[0.2em] text-cyan-400/60 mb-1">YOU</div>
-              <p className="text-sm text-slate-100/90 font-light leading-relaxed">{liveTranscript}</p>
+              <p className="text-base text-slate-100/90 font-light leading-relaxed break-words">{liveTranscript}</p>
             </div>
           </motion.div>
         )}

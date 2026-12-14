@@ -56,7 +56,10 @@ export async function asyncSimpleResponse(query) {
   const hasTime = /^(\s*(hey|atlas|please|can you|could you|tell me|what'?s|what is)\s+)?(the\s+)?(current\s+)?time\b/.test(q)
     || /\bwhat time is it\b/.test(q)
     || /\btell me (the |what )?time\b/.test(q)
-    || /^(\s*(hey|atlas)\s+)?time\??\s*$/.test(q);
+    || /^(\s*(hey|atlas)\s+)?time\??\s*$/.test(q)
+    || /\b(tell|give|show) me the (current |exact )?time\b/.test(q)
+    || /\bwhat'?s the (current |exact )?time\b/.test(q)
+    || /\b(the )?time (now|right now|please)\b/.test(q);
 
   const hasDate = /^(\s*(hey|atlas|please|can you|could you|tell me|what'?s|what is)\s+)?(the\s+)?(today'?s\s+|current\s+)?date\b/.test(q)
     || /\bwhat day is (it|today)\b/.test(q)
@@ -80,11 +83,11 @@ export async function asyncSimpleResponse(query) {
 
   recordQuery(q);
 
-  const now = new Date();
-  const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  // Check the phone's clock against the server's clock, and trust the server
+  // if the phone is more than a minute out.
+  const [now, weather] = await Promise.all([checkedNow(), getWeatherContext().catch(() => null)]);
+  const timeStr = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   const dateStr = now.toLocaleDateString([], { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' });
-
-  const weather = await getWeatherContext();
 
   let text;
   if (hasTime && hasDate) {
@@ -101,7 +104,22 @@ export async function asyncSimpleResponse(query) {
       : `Today is ${dateStr}.`;
   }
 
-  return { text, vizType: weather?.vizType || 'expressive' };
+  const hour = now.getHours();
+  const fallbackViz = hour >= 6 && hour < 18 ? 'weather-sun' : 'weather-cloud';
+  return { text, vizType: weather?.vizType || fallbackViz };
+}
+
+async function checkedNow() {
+  const local = new Date();
+  try {
+    const ctrl = new AbortController();
+    const cap = setTimeout(() => ctrl.abort(), 2500);
+    const r = await fetch(`/?t=${Date.now()}`, { method: 'HEAD', cache: 'no-store', signal: ctrl.signal });
+    clearTimeout(cap);
+    const server = new Date(r.headers.get('date') || '');
+    if (!Number.isNaN(server.getTime()) && Math.abs(server - local) > 60000) return server;
+  } catch {}
+  return local;
 }
 
 // === Varied response generators ===

@@ -87,11 +87,19 @@ const entityApi = (n) => ({
   find: async (f) => getColl(n).find((r) => matches(r, f)) || null,
   get: async (id) => getColl(n).find((r) => r && r.id === id) || null,
   count: async (f) => getColl(n).filter((r) => matches(r, f)).length,
-  create: async (o = {}) => { const rec = { ...o, id: o.id || uid(), createdAt: o.createdAt || nowIso(), updatedAt: nowIso() }; const db = loadDB(); if (!Array.isArray(db[n])) db[n] = []; db[n].push(rec); saveDB(db); mirror({ action: 'put', entity: n, record: rec }); return rec; },
-  update: async (idOrObj, fields) => { const db = loadDB(); if (!Array.isArray(db[n])) db[n] = []; const id = typeof idOrObj === 'string' ? idOrObj : (idOrObj && idOrObj.id); const patch = typeof idOrObj === 'string' ? (fields || {}) : (idOrObj || {}); const i = db[n].findIndex((r) => r && r.id === id); if (i < 0) return null; db[n][i] = { ...db[n][i], ...patch, id, updatedAt: nowIso() }; saveDB(db); mirror({ action: 'put', entity: n, record: db[n][i] }); return db[n][i]; },
-  delete: async (id) => { const db = loadDB(); if (!Array.isArray(db[n])) return true; db[n] = db[n].filter((r) => r && r.id !== id); saveDB(db); mirror({ action: 'delete', entity: n, id }); return true; },
+  create: async (o = {}) => { const rec = { ...o, id: o.id || uid(), createdAt: o.createdAt || nowIso(), updatedAt: nowIso() }; const db = loadDB(); if (!Array.isArray(db[n])) db[n] = []; db[n].push(rec); saveDB(db); mirror({ action: 'put', entity: n, record: rec }); notify(n); return rec; },
+  update: async (idOrObj, fields) => { const db = loadDB(); if (!Array.isArray(db[n])) db[n] = []; const id = typeof idOrObj === 'string' ? idOrObj : (idOrObj && idOrObj.id); const patch = typeof idOrObj === 'string' ? (fields || {}) : (idOrObj || {}); const i = db[n].findIndex((r) => r && r.id === id); if (i < 0) return null; db[n][i] = { ...db[n][i], ...patch, id, updatedAt: nowIso() }; saveDB(db); mirror({ action: 'put', entity: n, record: db[n][i] }); notify(n); return db[n][i]; },
+  delete: async (id) => { const db = loadDB(); if (!Array.isArray(db[n])) return true; db[n] = db[n].filter((r) => r && r.id !== id); saveDB(db); mirror({ action: 'delete', entity: n, id }); notify(n); return true; },
   query: () => entityApi(n),
+  // Pages can listen for changes to this kind of record. Returns a function that stops listening.
+  subscribe: (cb) => {
+    if (typeof window === 'undefined' || typeof cb !== 'function') return () => {};
+    const h = (e) => { if (!e.detail || e.detail === n || e.detail === '*') { try { cb(); } catch {} } };
+    window.addEventListener('atlas:data', h);
+    return () => window.removeEventListener('atlas:data', h);
+  },
 });
+const notify = (n) => { try { window.dispatchEvent(new CustomEvent('atlas:data', { detail: n })); } catch {} };
 const entities = new Proxy({}, { get: (_t, p) => entityApi(String(p)) });
 
 const extractPrompt = (a0) => { if (a0 == null) return ''; if (typeof a0 === 'string') return a0; return a0.prompt || a0.input || a0.message || a0.text || a0.query || a0.content || JSON.stringify(a0); };

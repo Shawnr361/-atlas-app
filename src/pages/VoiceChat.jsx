@@ -184,9 +184,9 @@ export default function VoiceChat() {
           <motion.div
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            className="fixed left-1/2 -translate-x-1/2 bottom-40 z-40 w-[min(92vw,560px)] pointer-events-none"
+            className="fixed inset-x-0 top-[22%] z-40 flex justify-center px-4 pointer-events-none"
           >
-            <div className="rounded-2xl border border-cyan-400/20 bg-slate-950/30 backdrop-blur-md px-4 py-3 text-center" style={{ boxShadow: '0 0 24px rgba(6,182,212,0.12)' }}>
+            <div className="w-full max-w-[560px] break-words rounded-2xl border border-cyan-400/20 bg-slate-950/30 backdrop-blur-md px-4 py-3 text-center" style={{ boxShadow: '0 0 24px rgba(6,182,212,0.12)' }}>
               <div className="text-[9px] font-mono tracking-[0.2em] text-cyan-400/60 mb-1">YOU</div>
               <p className="text-sm text-slate-100/90 font-light leading-relaxed">{interimText}</p>
             </div>

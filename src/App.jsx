@@ -29,6 +29,7 @@ import ResearchLab from '@/pages/ResearchLab';
 import PasscodeGate from '@/components/atlas/PasscodeGate';
 import { syncFromServer } from '@/api/base44Client';
 import { seedCoreRecords } from '@/lib/seedCore';
+import PageErrorBoundary from '@/components/atlas/PageErrorBoundary';
 import ToolsPage from '@/pages/ToolsPage';
 import AttentionPopup from '@/components/atlas/AttentionPopup';
 
@@ -43,10 +44,19 @@ const AuthenticatedApp = () => {
         <CursorGlow />
         <NavBar />
         <CreatorBadge />
-        <AnimatedRoutes />
+        <RoutesWithBoundary />
         <AttentionPopup />
       </AtlasSettingsProvider>
     </CreatorModeProvider>
+  );
+};
+
+const RoutesWithBoundary = () => {
+  const location = useLocation();
+  return (
+    <PageErrorBoundary resetKey={location.pathname}>
+      <AnimatedRoutes />
+    </PageErrorBoundary>
   );
 };
 

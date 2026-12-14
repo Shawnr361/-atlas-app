@@ -104,10 +104,13 @@ async function executeResearchTool(text, onStep) {
     const data = await res.json();
     if (data?.success) {
       onStep?.(data.sources?.length ? `Read ${data.sources.length} source(s).` : 'Research complete.');
-      const list = (data.sources || []).filter((s) => s.url).map((s, i) => `[${i + 1}] ${s.title}${s.source ? ` (${s.source}${s.published ? `, ${s.published}` : ''})` : ''} - ${s.url}`).join('\n');
+      // Sources are listed by name only (no long links), and a short answer
+      // doesn't open the reading panel at all.
+      const list = (data.sources || []).filter((s) => s.title).map((s, i) => `[${i + 1}] ${s.title}${s.source ? ` (${s.source})` : ''}`).join('\n');
+      const short = String(data.response || '').length < 400;
       return {
         response: data.response,
-        content: { type: 'text', content: list ? `${data.response}\n\nSources:\n${list}` : data.response },
+        content: short ? null : { type: 'text', content: list ? `${data.response}\n\nSources:\n${list}` : data.response },
       };
     }
   } catch (e) {
