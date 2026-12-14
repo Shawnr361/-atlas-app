@@ -14,7 +14,7 @@ export default function ContentScreen({ content, onClose }) {
     { minW: 260, minH: 280 }
   );
 
-  const { pos, dragHandlers, isDragging } = useSmoothDrag({ initialX: window.innerWidth - 400, initialY: 64 });
+  const { pos, dragHandlers, isDragging } = useSmoothDrag({ storageKey: 'atlas_pos_content',  initialX: window.innerWidth - 400, initialY: 64 });
 
   if (!content) return null;
 
@@ -55,16 +55,16 @@ export default function ContentScreen({ content, onClose }) {
     <AnimatePresence>
       {content && (
         <motion.div
-          initial={{ opacity: 0, y: -24 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -24 }}
+          initial={{ opacity: 0, scale: 0.97 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.97 }}
           transition={{ duration: 0.3, ease: 'easeOut' }}
           className="fixed pointer-events-auto cursor-grab active:cursor-grabbing"
           style={{
             touchAction: 'none',
             width: `${size.w}px`,
             maxHeight: `${size.h}px`,
-            transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
+            left: 0, top: 0, x: pos.x, y: pos.y,
             zIndex: isDragging ? 60 : 30,
             willChange: 'transform',
           }}
@@ -209,7 +209,7 @@ export default function ContentScreen({ content, onClose }) {
             onMouseDown={(e) => startResize(e, 'se')}
             onTouchStart={(e) => startResize(e, 'se')}
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize pointer-events-auto touch-none"
+            className="absolute bottom-0 right-0 w-9 h-9 z-20 cursor-nwse-resize pointer-events-auto touch-none"
             style={{
               background: 'linear-gradient(135deg, transparent 50%, rgba(6,182,212,0.4) 50%)',
             }}

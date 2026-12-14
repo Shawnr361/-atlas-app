@@ -19,8 +19,16 @@ const MODEL_URLS = [
 export function loadDetector() {
   if (!modelPromise) {
     modelPromise = (async () => {
-      const tf = await import('@tensorflow/tfjs');
-      const cocoSsd = await import('@tensorflow-models/coco-ssd');
+      let tf, cocoSsd;
+      try {
+        tf = await import('@tensorflow/tfjs');
+        cocoSsd = await import('@tensorflow-models/coco-ssd');
+      } catch (e) {
+        // An old open copy of Atlas asking for files from before an update: reload.
+        const { reloadIfStale } = await import('@/lib/freshness');
+        reloadIfStale(e);
+        throw e;
+      }
       const errors = [];
       for (const backend of ['webgl', 'cpu']) {
         try {

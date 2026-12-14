@@ -31,7 +31,7 @@ export default function VitalsDashboard({ onClose, onExplain }) {
     { w: 340, h: 420 },
     { minW: 280, minH: 300 }
   );
-  const { pos, dragHandlers, isDragging } = useSmoothDrag({
+  const { pos, dragHandlers, isDragging } = useSmoothDrag({ storageKey: 'atlas_pos_vitals', 
     initialX: typeof window !== 'undefined' ? Math.max(16, window.innerWidth / 2 - 170) : 16,
     initialY: 80,
   });
@@ -150,7 +150,7 @@ export default function VitalsDashboard({ onClose, onExplain }) {
       style={{
         touchAction: 'none',
         width: size.w,
-        transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
+        left: 0, top: 0, x: pos.x, y: pos.y,
         zIndex: isDragging ? 60 : 55,
         willChange: 'transform',
       }}
@@ -292,7 +292,7 @@ export default function VitalsDashboard({ onClose, onExplain }) {
         onMouseDown={(e) => startResize(e, 'se')}
         onTouchStart={(e) => startResize(e, 'se')}
         onPointerDown={(e) => e.stopPropagation()}
-        className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize pointer-events-auto touch-none"
+        className="absolute bottom-0 right-0 w-9 h-9 z-20 cursor-nwse-resize pointer-events-auto touch-none"
         style={{
           background: 'linear-gradient(135deg, transparent 50%, rgba(6,182,212,0.4) 50%)',
         }}

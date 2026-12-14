@@ -146,6 +146,11 @@ export default function PersistentOrb() {
   const dictationRef = useRef(false);
   const dictationBaseRef = useRef('');
   const [dictating, setDictating] = useState(false);
+  // Call mode (tap the orb): every pause sends, Atlas answers aloud, then listens again.
+  // Two quiet listens in a row, a second orb tap, typing or the mic button end the call.
+  const callModeRef = useRef(false);
+  const callQuietRef = useRef(0);
+  const keepReplyRef = useRef(false);
   const handleFinalTranscript = useCallback((transcript) => {
     if (dictationRef.current) {
       dictationRef.current = false;
@@ -156,6 +161,7 @@ export default function PersistentOrb() {
       return 'dictated';
     }
     voiceTurnRef.current = true;
+    callQuietRef.current = 0;
     setOrbState('processing');
     handleInputRef.current(transcript);
   }, []);
@@ -169,10 +175,14 @@ export default function PersistentOrb() {
       setShowErrorLog(false);
       setShowVitalsCommand(false);
       if (window.speechSynthesis) window.speechSynthesis.cancel();
-      setVizType('ambient');
-      setSimParams(null);
-      setResponse('');
-      setUserMessage('');
+      if (keepReplyRef.current) {
+        keepReplyRef.current = false;
+      } else {
+        setVizType('ambient');
+        setSimParams(null);
+        setResponse('');
+        setUserMessage('');
+      }
       setPipelineError('');
       setActive(true);
       setOrbState('listening');
@@ -718,6 +728,43 @@ export default function PersistentOrb() {
         setTextInput('');
         setOrbState('idle');
         return;
+      }
+    }
+
+    // === CLOSE — "close camera", "close that", "close everything" shut Atlas's own panels. ===
+    {
+      const m = text.trim().replace(/^(hey\s+)?atlas[,\s]+/i, '').match(/^(?:please\s+|can you\s+|could you\s+)?(close|exit|hide|dismiss|shut(?:\s+down)?|turn\s+off|stop)\s+(?:the\s+|that\s+|this\s+|my\s+|your\s+|all\s+(?:the\s+|of\s+the\s+)?)?(camera|cam|browser|panels?|screens?|windows?|content|images?|pictures?|photos?|gallery|vitals|dashboard|that|it|this|everything|all|them)?\s*(?:please|now|for me)?[.!?]*$/i);
+      const verb = m?.[1]?.toLowerCase() || '';
+      const target = (m?.[2] || '').toLowerCase();
+      if (m && (target || verb === 'close' || verb === 'exit')) {
+        const open = [
+          showCamera && ['camera', () => { setShowCamera(false); setThinkingSteps([]); }],
+          browserState && ['browser', () => setBrowserState(null)],
+          deliveredContent && ['content screen', () => setDeliveredContent(null)],
+          galleryImages?.length > 0 && ['pictures', () => setGalleryImages(null)],
+          showVitalsDashboard && ['vitals panel', () => setShowVitalsDashboard(false)],
+        ].filter(Boolean);
+        const pick = (name) => open.filter(([n]) => n === name);
+        let toClose;
+        if (/^(camera|cam)$/.test(target)) toClose = pick('camera');
+        else if (target === 'browser') toClose = pick('browser');
+        else if (target === 'content') toClose = pick('content screen');
+        else if (/^(images?|pictures?|photos?|gallery)$/.test(target)) toClose = pick('pictures');
+        else if (/^(vitals|dashboard)$/.test(target)) toClose = pick('vitals panel');
+        else if (/^(that|it|this|panel|screen|window)$/.test(target)) toClose = open.slice(0, 1);
+        else toClose = open;
+        if (toClose.length || !/^(stop|turn off)/i.test(verb)) {
+          toClose.forEach(([, close]) => close());
+          const names = toClose.map(([n]) => n);
+          const msg = names.length === 0
+            ? (target && !/^(that|it|this|everything|all|them|panels?|screens?|windows?)$/.test(target) ? `The ${target} isn't open.` : "There's nothing open to close.")
+            : names.length === 1 ? `Closed the ${names[0]}.` : 'Closed everything.';
+          setUserMessage(text.trim());
+          setResponse(msg);
+          setTextInput('');
+          speak(msg);
+          return;
+        }
       }
     }
 
@@ -2084,6 +2131,18 @@ export default function PersistentOrb() {
     startVoiceListening();
   };
 
+  useEffect(() => {
+    if (!callModeRef.current || orbState !== 'idle' || recStatus === 'listening') return;
+    const t = setTimeout(() => {
+      if (!callModeRef.current || orbStateRef.current !== 'idle' || dictationRef.current) return;
+      if (callQuietRef.current >= 2) { callModeRef.current = false; callQuietRef.current = 0; return; }
+      callQuietRef.current += 1;
+      keepReplyRef.current = true;
+      startVoiceListening();
+    }, 800);
+    return () => clearTimeout(t);
+  }, [orbState, recStatus]);
+
   const toggleListening = () => {
     if (listening) {
       toggleVoiceListening();
@@ -2144,8 +2203,23 @@ export default function PersistentOrb() {
   };
 
   const handleOrbTap = () => {
+    const wasDictating = dictationRef.current;
     if (dictationRef.current) { dictationRef.current = false; setDictating(false); }
     setActive(true);
+    if (listening && wasDictating) {
+      // Mic was dictating into the box: turn it into a call and keep listening.
+      callModeRef.current = true;
+      callQuietRef.current = 0;
+      return;
+    }
+    if (listening) {
+      // Second tap while listening hangs up.
+      callModeRef.current = false;
+      toggleListening();
+      return;
+    }
+    callModeRef.current = true;
+    callQuietRef.current = 0;
     if (showSettings) {
       setShowSettings(false);
       setVizType('ambient');
@@ -2165,10 +2239,6 @@ export default function PersistentOrb() {
       startListening();
       return;
     }
-    if (listening) {
-      toggleListening();
-      return;
-    }
     setActive(true);
     setVizType('ambient');
     setResponse('');
@@ -2182,6 +2252,7 @@ export default function PersistentOrb() {
 
   const handleFileSubmit = async (file, message) => {
     voiceTurnRef.current = false;
+    callModeRef.current = false;
     resetInteractionState();
     setOrbState('processing');
     setActive(true);
@@ -2255,6 +2326,7 @@ export default function PersistentOrb() {
       handleFileSubmit(file, msg);
     } else {
       voiceTurnRef.current = false;
+      callModeRef.current = false;
       if (NOTIFY_REQUEST.test(textInput)) {
         // Ask in a pop-up; the browser's own prompt comes from that tap.
         askPermission({
@@ -2468,7 +2540,7 @@ export default function PersistentOrb() {
       </AnimatePresence>
 
       {/* Orb interaction zone */}
-      <div className="fixed inset-0 z-[5] flex items-center justify-center pointer-events-none">
+      <div className="fixed inset-0 flex items-center justify-center pointer-events-none" style={{ zIndex: (permissionRequest || codeProposal || pendingQueue?.length || moduleProposal || showSettings) ? 5 : 58 }}>
         <div
           onClick={handleClick}
           onMouseEnter={handleMouseEnter}
@@ -2676,7 +2748,8 @@ export default function PersistentOrb() {
           onClick={() => {
             if (speaking) stopSpeaking();
             if (listening && dictationRef.current) { finishVoiceListening(); return; }
-            if (listening) { toggleListening(); return; }
+            if (listening) { callModeRef.current = false; toggleListening(); return; }
+            callModeRef.current = false;
             dictationRef.current = true;
             dictationBaseRef.current = textInput;
             setDictating(true);

@@ -14,19 +14,24 @@ import { usePinchResize } from '@/hooks/usePinchResize';
  */
 export function useResizablePanel(storageKey, defaultSize, opts = {}) {
   const { minW = 260, minH = 200 } = opts;
+  // Never wider or taller than the screen it opens on.
+  const fit = (s) => (typeof window === 'undefined' ? s : {
+    w: Math.min(s.w, Math.max(minW, window.innerWidth - 16)),
+    h: Math.min(s.h, Math.max(minH, window.innerHeight - 96)),
+  });
 
   const [size, setSize] = useState(() => {
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        return {
+        return fit({
           w: Math.max(minW, parsed.w || defaultSize.w),
           h: Math.max(minH, parsed.h || defaultSize.h),
-        };
+        });
       }
     } catch {}
-    return defaultSize;
+    return fit(defaultSize);
   });
 
   // Persist to localStorage on every size change

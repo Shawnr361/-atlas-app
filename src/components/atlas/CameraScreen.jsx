@@ -27,12 +27,12 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
   const [result, setResult] = useState(null); // { text } | { error }
 
   const { size, startResize, pinchHandlers } = useResizablePanel(
-    'atlas_panel_camera',
-    { w: 448, h: 420 },
-    { minW: 280, minH: 300 }
+    'atlas_panel_camera_v2',
+    { w: Math.min(448, window.innerWidth - 16), h: Math.max(300, Math.min(380, Math.round(window.innerHeight * 0.42))) },
+    { minW: 260, minH: 260 }
   );
 
-  const { pos, dragHandlers, isDragging } = useSmoothDrag({ initialX: Math.max(0, (window.innerWidth - 448) / 2), initialY: 64 });
+  const { pos, dragHandlers, isDragging } = useSmoothDrag({ storageKey: 'atlas_pos_camera',  initialX: Math.max(8, (window.innerWidth - Math.min(448, window.innerWidth - 16)) / 2), initialY: 8 });
 
   const mountedRef = useRef(true);
   const startCameraRef = useRef(null);
@@ -204,16 +204,16 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: -24 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -24 }}
+      initial={{ opacity: 0, scale: 0.97 }}
+      animate={{ opacity: 1, scale: 1 }}
+      exit={{ opacity: 0, scale: 0.97 }}
       transition={{ duration: 0.3, ease: 'easeOut' }}
       className="fixed pointer-events-auto cursor-grab active:cursor-grabbing"
       style={{
         touchAction: 'none',
         width: size.w,
         maxHeight: size.h,
-        transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
+        left: 0, top: 0, x: pos.x, y: pos.y,
         zIndex: isDragging ? 60 : 55,
         willChange: 'transform',
       }}
@@ -236,10 +236,10 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
           <button
             onClick={() => { cancelledRef.current = true; onClose(); }}
             onPointerDown={(e) => e.stopPropagation()}
-            className="w-7 h-7 -mr-1 rounded-full flex items-center justify-center text-slate-300 hover:text-white bg-slate-800/70 border border-slate-600/50 transition-colors"
+            className="h-8 px-3 -mr-1 rounded-full flex items-center gap-1 text-white bg-red-500/80 hover:bg-red-500 border border-red-300/60 text-[10px] font-mono tracking-wider uppercase transition-colors"
             aria-label="Close camera"
           >
-            <X className="w-4 h-4" />
+            <X className="w-4 h-4" /> Close
           </button>
         </div>
 
@@ -329,7 +329,7 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
         onMouseDown={(e) => startResize(e, 'se')}
         onTouchStart={(e) => startResize(e, 'se')}
         onPointerDown={(e) => e.stopPropagation()}
-        className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize pointer-events-auto touch-none"
+        className="absolute bottom-0 right-0 w-9 h-9 z-20 cursor-nwse-resize pointer-events-auto touch-none"
         style={{
           background: 'linear-gradient(135deg, transparent 50%, rgba(6,182,212,0.4) 50%)',
         }}

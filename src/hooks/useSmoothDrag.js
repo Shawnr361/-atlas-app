@@ -11,10 +11,24 @@ import { useRef, useCallback, useEffect, useState } from 'react';
  * @returns {{ pos, dragHandlers, dragRef, isDragging }}
  */
 export function useSmoothDrag(opts = {}) {
-  const { initialX = 0, initialY = 0 } = opts;
+  const { initialX = 0, initialY = 0, storageKey } = opts;
 
-  const [pos, setPos] = useState({ x: initialX, y: initialY });
-  const posRef = useRef({ x: initialX, y: initialY });
+  // Keep at least part of the panel (its top bar) on screen, so it can always be dragged back.
+  const clamp = (p) => {
+    if (typeof window === 'undefined') return p;
+    const W = window.innerWidth, H = window.innerHeight;
+    return { x: Math.min(Math.max(p.x, -(W - 80)), W - 80), y: Math.min(Math.max(p.y, 0), H - 60) };
+  };
+  const start = (() => {
+    try {
+      const saved = storageKey && JSON.parse(localStorage.getItem(storageKey) || 'null');
+      if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) return clamp(saved);
+    } catch {}
+    return clamp({ x: initialX, y: initialY });
+  })();
+
+  const [pos, setPos] = useState(start);
+  const posRef = useRef(start);
   const draggingRef = useRef(false);
   const startPointerRef = useRef(null);
   const startPosRef = useRef(null);
@@ -48,15 +62,16 @@ export function useSmoothDrag(opts = {}) {
       if (!draggingRef.current || !startPointerRef.current) return;
       const dx = e.clientX - startPointerRef.current.x;
       const dy = e.clientY - startPointerRef.current.y;
-      const newX = startPosRef.current.x + dx;
-      const newY = startPosRef.current.y + dy;
-      posRef.current = { x: newX, y: newY };
-      setPos({ x: newX, y: newY });
+      const next = clamp({ x: startPosRef.current.x + dx, y: startPosRef.current.y + dy });
+      posRef.current = next;
+      setPos(next);
+      if (e.cancelable) e.preventDefault();
     };
     const handleUp = (e) => {
       if (!draggingRef.current) return;
       draggingRef.current = false;
       setIsDragging(false);
+      if (storageKey) { try { localStorage.setItem(storageKey, JSON.stringify(posRef.current)); } catch {} }
       if (e?.target?.releasePointerCapture && e.pointerId !== undefined) {
         try { e.target.releasePointerCapture(e.pointerId); } catch {}
       }

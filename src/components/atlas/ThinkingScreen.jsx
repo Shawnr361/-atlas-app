@@ -11,22 +11,22 @@ export default function ThinkingScreen({ steps, active }) {
     { minW: 240, minH: 200 }
   );
 
-  const { pos, dragHandlers, isDragging } = useSmoothDrag({ initialX: 16, initialY: 64 });
+  const { pos, dragHandlers, isDragging } = useSmoothDrag({ storageKey: 'atlas_pos_thinking',  initialX: 16, initialY: 64 });
 
   return (
     <AnimatePresence>
       {active && steps.length > 0 && (
         <motion.div
-          initial={{ opacity: 0, x: -24 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: -24 }}
+          initial={{ opacity: 0, scale: 0.97 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.97 }}
           transition={{ duration: 0.3, ease: 'easeOut' }}
           className="fixed z-30 pointer-events-auto cursor-grab active:cursor-grabbing"
           style={{
             touchAction: 'none',
             width: size.w,
             maxHeight: size.h,
-            transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
+            left: 0, top: 0, x: pos.x, y: pos.y,
             zIndex: isDragging ? 60 : 30,
             willChange: 'transform',
           }}
@@ -51,7 +51,7 @@ export default function ThinkingScreen({ steps, active }) {
                     <motion.div
                       key={i}
                       initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
+                      animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0 }}
                       className="flex items-start gap-2"
                     >
@@ -79,7 +79,7 @@ export default function ThinkingScreen({ steps, active }) {
             onMouseDown={(e) => startResize(e, 'se')}
             onTouchStart={(e) => startResize(e, 'se')}
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize pointer-events-auto touch-none"
+            className="absolute bottom-0 right-0 w-9 h-9 z-20 cursor-nwse-resize pointer-events-auto touch-none"
             style={{
               background: 'linear-gradient(135deg, transparent 50%, rgba(6,182,212,0.4) 50%)',
             }}

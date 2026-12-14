@@ -23,7 +23,7 @@ export default function BrowserScreen({ url, label, onClose }) {
     { minW: 280, minH: 200 }
   );
 
-  const { pos, dragHandlers, isDragging } = useSmoothDrag({ initialX: window.innerWidth - 440, initialY: 64 });
+  const { pos, dragHandlers, isDragging } = useSmoothDrag({ storageKey: 'atlas_pos_browser',  initialX: window.innerWidth - 440, initialY: 64 });
 
   // === Listen for link clicks from the iframe (postMessage) ===
   useEffect(() => {
@@ -143,16 +143,16 @@ export default function BrowserScreen({ url, label, onClose }) {
     <AnimatePresence>
       {currentUrl && (
         <motion.div
-          initial={{ opacity: 0, y: -24 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -24 }}
+          initial={{ opacity: 0, scale: 0.97 }}
+          animate={{ opacity: 1, scale: 1 }}
+          exit={{ opacity: 0, scale: 0.97 }}
           transition={{ duration: 0.3, ease: 'easeOut' }}
           className="fixed pointer-events-auto cursor-grab active:cursor-grabbing"
           style={{
             touchAction: 'none',
             width: size.w,
             height: size.h,
-            transform: `translate3d(${pos.x}px, ${pos.y}px, 0)`,
+            left: 0, top: 0, x: pos.x, y: pos.y,
             zIndex: isDragging ? 60 : 30,
             willChange: 'transform',
           }}
@@ -309,7 +309,7 @@ export default function BrowserScreen({ url, label, onClose }) {
             onMouseDown={(e) => startResize(e, 'se')}
             onTouchStart={(e) => startResize(e, 'se')}
             onPointerDown={(e) => e.stopPropagation()}
-            className="absolute bottom-0 right-0 w-5 h-5 cursor-nwse-resize hover:bg-cyan-400/40 transition-colors z-20 touch-none"
+            className="absolute bottom-0 right-0 w-9 h-9 z-20 cursor-nwse-resize hover:bg-cyan-400/40 transition-colors z-20 touch-none"
             style={{
               background: 'linear-gradient(135deg, transparent 50%, rgba(6,182,212,0.4) 50%)',
             }}
