@@ -1,6 +1,6 @@
 import { requireOwner } from './_lib/gate.js';
 import { llmJSON } from './_lib/llm.js';
-import { createBranch, putFile, openPR, isConfigured, getFileContent, getPR, getVercelBuildState, mergePR } from './_lib/github.js';
+import { createBranch, putFile, openPR, isConfigured, getFileContent, getPR, getVercelBuildState, mergePR, ghFetch } from './_lib/github.js';
 
 const REPO_HINTS = `This is a Vite + React app. Common relevant files:
 src/lib/atlasBrain.js (LLM call + system prompt), src/lib/toolEngine.js (tool routing),
@@ -115,6 +115,8 @@ export default async function handler(req, res) {
         return await handleGenesisWrite(payload, res);
       case 'ship':
         return await handleShip(payload, res);
+      case 'changelog':
+        return await handleChangelog(payload, res);
       default:
         return res.status(400).json({ success: false, error: `Unknown action: ${action}` });
     }
@@ -293,4 +295,43 @@ async function handleShip(payload, res) {
 
   await mergePR(number, `ATLAS: ${pr.title.replace(/^ATLAS:\s*/, '')} (#${number})`);
   return res.status(200).json({ success: true, state: 'live', pr_url: pr.html_url });
+}
+
+
+// Changelog: every change ATLAS wrote to its own code. Each one is a pull request
+// on an atlas/<proposal_id> branch; once its test build passes, ATLAS merges it.
+// Returns the GitHub pull request, the commit that went live and Vercel's build.
+async function handleChangelog(payload, res) {
+  if (!isConfigured()) return res.json({ success: false, error: 'GitHub is not connected yet.' });
+  const repo = process.env.GITHUB_REPO;
+  const prs = await ghFetch('/pulls?state=all&per_page=100&sort=created&direction=desc');
+  const mine = (Array.isArray(prs) ? prs : []).filter((p) => /^atlas\//.test(p.head?.ref || '') || /^ATLAS:/.test(p.title || ''));
+  const entries = await Promise.all(mine.slice(0, 40).map(async (p) => {
+    const merged = !!p.merged_at;
+    const sha = merged ? p.merge_commit_sha : p.head?.sha;
+    let build = null;
+    if (sha) {
+      try {
+        const st = await ghFetch(`/commits/${sha}/status`);
+        const v = (st.statuses || []).find((x) => /vercel/i.test(x.context || ''));
+        if (v) build = { state: v.state, url: v.target_url || null, at: v.updated_at || null };
+      } catch {}
+    }
+    const proposalId = (String(p.body || '').match(/Proposal ID:\s*([\w-]+)/) || [])[1] || (p.head?.ref || '').replace(/^atlas\//, '') || null;
+    return {
+      number: p.number,
+      title: String(p.title || '').replace(/^ATLAS:\s*/, ''),
+      file: String(p.title || '').replace(/^ATLAS:\s*/, ''),
+      state: merged ? 'live' : p.state === 'open' ? 'waiting' : 'closed',
+      created_at: p.created_at,
+      merged_at: p.merged_at,
+      pr_url: p.html_url,
+      commit_sha: sha || null,
+      commit_url: sha ? `https://github.com/${repo}/commit/${sha}` : null,
+      files_url: `${p.html_url}/files`,
+      build,
+      proposal_id: proposalId,
+    };
+  }));
+  return res.json({ success: true, repo: `https://github.com/${repo}`, entries });
 }

@@ -80,7 +80,10 @@ export default function EvolutionCenter() {
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="mb-8 flex items-start justify-between">
           <div>
             <h1 className="text-3xl font-bold text-cyan-300 glow-text mb-2">Evolution Center</h1>
-            <p className="text-sm text-slate-400">Self-editing engine · ATLAS proposes code changes, you review and approve</p>
+            <p className="text-sm text-slate-300">Self-editing engine · ATLAS proposes code changes, you review and approve</p>
+            <button onClick={() => navigate('/changelog')} className="mt-3 inline-flex items-center gap-1.5 text-xs font-mono uppercase tracking-wider text-cyan-200 border border-cyan-500/30 rounded-lg px-3 py-1.5 hover:bg-cyan-500/10">
+              <GitBranch className="w-3.5 h-3.5" /> Changelog of live changes
+            </button>
           </div>
           <button
             onClick={() => navigate('/')}
