@@ -243,7 +243,7 @@ export async function think(messages, opts = {}) {
     }
     // A text-only model refusing a picture isn't broken, so only mark it when it's not about images.
     const aboutImages = seeing && /image/i.test(r.error || '');
-    if (!aboutImages && (r.status === 404 || (r.status === 400 && /not a valid model|no endpoints/i.test(r.error || '')))) dead.set(model, Date.now());
+    if (!aboutImages && (r.status === 404 || (r.status === 400 && /not a valid model|no endpoints|requires a non-empty 'tools'|only respond with a tool/i.test(r.error || '')))) dead.set(model, Date.now());
     if (r.status === 402 && !String(model).endsWith(':free')) noCredit.set(model, Date.now());
   }
   // OpenRouter gives accounts with no credit a small number of free requests a day.
