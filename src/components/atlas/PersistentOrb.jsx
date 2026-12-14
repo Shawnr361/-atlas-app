@@ -72,6 +72,7 @@ import {
 } from '@/lib/learningEngine';
 import { detectFeelingQuery, computeFeelingsResponse } from '@/lib/feelingsEngine';
 import { classifyStateIntent } from '@/lib/intentClassifier';
+import { toolsAllowedFor } from '@/lib/intentGate';
 import { initSensoryEngine, setAudioLevel as setSensoryAudioLevel, readSensations } from '@/lib/sensoryEngine';
 import { startResearcher } from '@/lib/researcherEngine';
 import { evaluateResponse as conscienceCheck } from '@/lib/conscienceEngine';
@@ -892,6 +893,19 @@ export default function PersistentOrb() {
       return;
     }
 
+    // === INTENT GATE (model-based) — understand the WHOLE message before any
+    // tool fires. Only a clear, confident request to DO something lets the
+    // keyword detectors below run. A question or chat — even one that mentions
+    // code, scanning, bugs or settings — is answered in conversation instead.
+    // If the model is unsure, slow or unreachable, the detectors run as before,
+    // so a real request is never lost; the worst case is the old behaviour.
+    let toolsAllowed = true;
+    try {
+      const gate = await toolsAllowedFor(text);
+      toolsAllowed = gate.allowed;
+    } catch { /* model unavailable — let the detectors decide */ }
+
+    if (toolsAllowed) {
     // === INTENT CLASSIFICATION — ATLAS now understands the difference
     // between "how do you feel" (emotional) and "show me your vitals"
     // (display). She learns from corrections too.
@@ -1664,6 +1678,7 @@ export default function PersistentOrb() {
         // Fall through to main pipeline if retry returned null
       }
     }
+    } // end intent gate — below here is conversation/answering, always allowed
 
     // === USER CORRECTION DETECTION — if the user is correcting ATLAS,
     // learn from the previous mistake immediately ===
