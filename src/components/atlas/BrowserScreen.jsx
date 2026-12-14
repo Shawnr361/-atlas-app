@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, ArrowLeft, ArrowRight, RotateCw, Lock, Search, GripVertical, Globe, ExternalLink } from 'lucide-react';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { useSmoothDrag } from '@/hooks/useSmoothDrag';
+import { askToSignIn } from '@/lib/attention';
 
 export default function BrowserScreen({ url, label, onClose }) {
   const [currentUrl, setCurrentUrl] = useState(url);
@@ -62,6 +63,7 @@ export default function BrowserScreen({ url, label, onClose }) {
         }),
       });
       const data = await res.json();
+      if (data?.sign_in) askToSignIn(data.url || targetUrl, 'This page needs you signed in.');
       if (data?.success && data?.html) {
         setProxyHtml(data.html);
         setLoading(false);

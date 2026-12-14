@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { X, Loader2, Zap, AlertCircle, Camera, GripVertical, ScanEye } from 'lucide-react';
 import { loadDetector, detectFrame, describeObjects } from '@/lib/liveDetector';
 import { base44 } from '@/api/base44Client';
+import { askPermission } from '@/lib/attention';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { useSmoothDrag } from '@/hooks/useSmoothDrag';
 
@@ -56,6 +57,14 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
       } catch (e) {
         if (mounted) {
           setError(e.message || 'Camera access denied. Please allow camera permissions in your browser settings.');
+          if (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') {
+            askPermission({
+              title: 'Let ATLAS use your camera',
+              body: "Your browser blocked the camera for ATLAS. Tap the lock or settings icon beside the address, set Camera to Allow, then tap Try again.",
+              allowLabel: 'Try again',
+              run: () => { setError(null); return startCamera(); },
+            });
+          }
         }
       }
     };

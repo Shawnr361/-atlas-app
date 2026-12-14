@@ -1,6 +1,6 @@
 import { requireOwner } from './_lib/gate.js';
 import { llm } from './_lib/llm.js';
-import { safeFetch } from './_lib/web.js';
+import { safeFetch, looksLikeSignIn } from './_lib/web.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'POST only' });
@@ -36,8 +36,9 @@ async function handleProxy(payload, res) {
   if (!url) return res.status(200).json({ success: false, error: 'url is required.' });
   // Public sites only, with a time and size limit (never private addresses)
   const r = await safeFetch(url, { timeoutMs: 12000, maxBytes: 500000 });
-  if (!r.ok) return res.status(200).json({ success: false, error: `Upstream returned ${r.status}` });
-  return res.status(200).json({ success: true, html: r.body, url: r.url });
+  const signIn = looksLikeSignIn(r.body, r.status);
+  if (!r.ok) return res.status(200).json({ success: false, sign_in: signIn, url: r.url, error: `Upstream returned ${r.status}` });
+  return res.status(200).json({ success: true, html: r.body, url: r.url, sign_in: signIn });
 }
 
 async function handleBridge(payload, res) {

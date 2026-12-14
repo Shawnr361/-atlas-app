@@ -107,6 +107,12 @@ export function pageLinks(html, base) {
  * Crawls from a start page, staying on the same site, up to maxPages pages
  * and within the time budget. Returns [{ url, title, text }].
  */
+/** True when a page is a sign-in wall: a password box, a sign-in title, or 401/403. */
+export function looksLikeSignIn(html = '', status = 200) {
+  if (status === 401 || status === 403) return true;
+  return /<input[^>]+type=["']?password/i.test(html) || /<title[^>]*>[^<]*\b(sign ?in|log ?in|login)\b/i.test(html);
+}
+
 export async function crawl(startUrl, { maxPages = 6, budgetMs = 30000, perPageChars = 3500 } = {}) {
   const start = await assertPublicUrl(startUrl);
   const deadline = Date.now() + budgetMs;
@@ -118,6 +124,7 @@ export async function crawl(startUrl, { maxPages = 6, budgetMs = 30000, perPageC
     const results = await Promise.all(batch.map(async (u) => {
       try {
         const r = await safeFetch(u, { timeoutMs: Math.min(8000, Math.max(1000, deadline - Date.now())) });
+        if ((r.status === 401 || r.status === 403 || looksLikeSignIn(r.body, r.status)) && !pages.signIn) pages.signIn = r.url;
         if (!r.ok || !/html|text/i.test(r.type)) return null;
         return { url: r.url, html: r.body };
       } catch { return null; }
@@ -272,4 +279,59 @@ export async function webSearch(query, { limit = 6 } = {}) {
     }
     return out;
   } catch { return []; }
+}
+
+// ---------- Keyed search (optional) ----------
+// When the owner adds a search key in Vercel, ATLAS uses it first; the free sources
+// stay as the fallback. Keys are read here only and never sent to the browser.
+export function searchProvider() {
+  const e = process.env;
+  if (e.SERPER_API_KEY) return 'google-serper';
+  if (e.GOOGLE_SEARCH_API_KEY && e.GOOGLE_SEARCH_ENGINE_ID) return 'google-cse';
+  if (e.BRAVE_SEARCH_API_KEY) return 'brave';
+  if (e.TAVILY_API_KEY) return 'tavily';
+  return null;
+}
+
+async function jsonFetch(url, opts, ms = 8000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try {
+    const r = await fetch(url, { ...opts, signal: ctrl.signal });
+    return r.ok ? await r.json() : null;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+
+/** Search with the owner's key. Returns [{ title, url, snippet, published, source }] or []. */
+export async function keyedSearch(query, { limit = 6, news = false } = {}) {
+  const e = process.env;
+  const q = String(query || '').slice(0, 300);
+  const provider = searchProvider();
+  if (!provider || !q) return [];
+  if (provider === 'google-serper') {
+    const d = await jsonFetch(`https://google.serper.dev/${news ? 'news' : 'search'}`, {
+      method: 'POST', headers: { 'X-API-KEY': e.SERPER_API_KEY, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q, gl: 'ng', hl: 'en', num: limit }),
+    });
+    const list = (news ? d?.news : d?.organic) || [];
+    const out = list.map((x) => ({ title: x.title, url: x.link, snippet: x.snippet || '', published: x.date || '', source: x.source || 'Google' }));
+    if (!news && d?.answerBox?.answer) out.unshift({ title: 'Google answer', url: d.answerBox.link || '', snippet: d.answerBox.answer, source: 'Google' });
+    return out.slice(0, limit);
+  }
+  if (provider === 'google-cse') {
+    const d = await jsonFetch(`https://www.googleapis.com/customsearch/v1?key=${encodeURIComponent(e.GOOGLE_SEARCH_API_KEY)}&cx=${encodeURIComponent(e.GOOGLE_SEARCH_ENGINE_ID)}&q=${encodeURIComponent(q)}&num=${Math.min(10, limit)}${news ? '&sort=date' : ''}`);
+    return (d?.items || []).map((x) => ({ title: x.title, url: x.link, snippet: x.snippet || '', source: 'Google' }));
+  }
+  if (provider === 'brave') {
+    const d = await jsonFetch(`https://api.search.brave.com/res/v1/${news ? 'news' : 'web'}/search?q=${encodeURIComponent(q)}&count=${limit}${news ? '&freshness=pw' : ''}`, {
+      headers: { Accept: 'application/json', 'X-Subscription-Token': e.BRAVE_SEARCH_API_KEY },
+    });
+    const list = news ? d?.results : d?.web?.results;
+    return (list || []).map((x) => ({ title: htmlToText(x.title || '', 200), url: x.url, snippet: htmlToText(x.description || '', 300), published: x.age || x.page_age || '', source: x.meta_url?.hostname || 'Brave' }));
+  }
+  const d = await jsonFetch('https://api.tavily.com/search', {
+    method: 'POST', headers: { Authorization: `Bearer ${e.TAVILY_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: q, max_results: limit, topic: news ? 'news' : 'general' }),
+  });
+  return (d?.results || []).map((x) => ({ title: x.title, url: x.url, snippet: (x.content || '').slice(0, 400), published: x.published_date || '', source: 'Tavily' }));
 }

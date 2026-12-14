@@ -3,7 +3,7 @@ import { llm } from './_lib/llm.js';
 import { ghFetch, isConfigured, getFileContent, getReadme } from './_lib/github.js';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { crawl, webLookup, webSearch, newsLookup, isNewsQuery, safeFetch, htmlToText, pageTitle } from './_lib/web.js';
+import { crawl, webLookup, webSearch, newsLookup, isNewsQuery, keyedSearch, safeFetch, htmlToText, pageTitle } from './_lib/web.js';
 
 const COMMON_PORTS = [21, 22, 23, 25, 53, 80, 110, 143, 443, 3306, 5432, 6379, 8080, 8443];
 
@@ -86,10 +86,16 @@ async function gatherSources(query, mode) {
     .replace(/^(the|on|of|for|in)\s+/i, '');
 
   let sources = [];
-  if (wantsNews) {
+  // The owner's own search key (Google results through Serper, Google's own API,
+  // Brave or Tavily) goes first when one is set in Vercel.
+  const keyed = await keyedSearch(topic || query, { limit: 6, news: wantsNews });
+  if (keyed.length) {
+    sources = [...(await readPages(keyed, 3)), ...keyed.slice(3)];
+  }
+  if (wantsNews && sources.length < 4) {
     const news = await newsLookup(topic, { limit: 8 });
     const read = await readPages(news.filter((n) => !/news\.google\.com/.test(n.url)), 3);
-    sources = [...read, ...news.filter((n) => !read.find((r) => r.url === n.url))].slice(0, 8);
+    sources = [...sources, ...read, ...news.filter((n) => !read.find((r) => r.url === n.url))].slice(0, 8);
   }
   if (sources.length < 3) {
     const [hits, web] = await Promise.all([webLookup(topic || query, { limit: 3 }), webSearch(topic || query, { limit: 5 })]);
@@ -130,7 +136,7 @@ async function handleCrawl(payload, res) {
   const maxPages = Math.min(10, Math.max(1, Number(payload.maxPages) || 6));
   if (!url) return res.status(200).json({ success: false, error: 'url is required.' });
   const pages = await crawl(url, { maxPages, budgetMs: 22000 });
-  if (!pages.length) return res.status(200).json({ success: false, error: `I couldn't read ${url}. The site may block automated visitors or need a sign-in.` });
+  if (!pages.length) return res.status(200).json({ success: false, sign_in: pages.signIn || null, error: pages.signIn ? `${url} wants you to sign in before I can read it.` : `I couldn't read ${url}. The site may block automated visitors or need a sign-in.` });
   let summary = '';
   try {
     summary = await llm([
@@ -145,6 +151,7 @@ async function handleCrawl(payload, res) {
     success: true,
     response: summary,
     pages: pages.map(({ url: u, title, text }) => ({ url: u, title, chars: text.length })),
+    sign_in: pages.signIn || null,
   });
 }
 

@@ -5,6 +5,7 @@ import { think, hasKey, modelChain } from './_lib/llm.js';
 import { requireOwner, readBody } from './_lib/gate.js';
 import { dbUrl } from './_lib/db.js';
 import { isConfigured as githubReady } from './_lib/github.js';
+import { searchProvider } from './_lib/web.js';
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
@@ -20,6 +21,7 @@ export default async function handler(req, res) {
       database: !!dbUrl(),
       github: githubReady(),
       passcode: !!process.env.ATLAS_PASSCODE,
+      search: searchProvider() || 'free',
     });
   }
   if (action === 'chat') {

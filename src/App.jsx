@@ -29,6 +29,7 @@ import ResearchLab from '@/pages/ResearchLab';
 import PasscodeGate from '@/components/atlas/PasscodeGate';
 import { syncFromServer } from '@/api/base44Client';
 import ToolsPage from '@/pages/ToolsPage';
+import AttentionPopup from '@/components/atlas/AttentionPopup';
 
 const queryClient = new QueryClient();
 
@@ -42,6 +43,7 @@ const AuthenticatedApp = () => {
         <NavBar />
         <CreatorBadge />
         <AnimatedRoutes />
+        <AttentionPopup />
       </AtlasSettingsProvider>
     </CreatorModeProvider>
   );

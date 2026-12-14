@@ -5,6 +5,7 @@ import ThreeOrb from '@/components/atlas/ThreeOrb';
 import OrbVisualizer from '@/components/atlas/OrbVisualizer';
 import ProgressiveText from '@/components/atlas/ProgressiveText';
 import { NOTIFY_REQUEST, requestNotifications, notifyIfAway, holdScreenAwake } from '@/lib/backgroundMode';
+import { askPermission } from '@/lib/attention';
 import SettingsPanel from '@/components/atlas/SettingsPanel';
 import { base44 } from '@/api/base44Client';
 import { detectCreatorAccess } from '@/lib/creatorAccess';
@@ -2181,8 +2182,14 @@ export default function PersistentOrb() {
     } else {
       voiceTurnRef.current = false;
       if (NOTIFY_REQUEST.test(textInput)) {
-        // Ask now, while it's still part of your tap
-        requestNotifications().then((perm) => {
+        // Ask in a pop-up; the browser's own prompt comes from that tap.
+        askPermission({
+          title: 'Turn on background mode',
+          body: "I'll send you a notification when a reply is ready while you're in another app. Your browser will ask you to allow notifications next.",
+          allowLabel: 'Turn on notifications',
+          run: () => requestNotifications(),
+        }).then((perm) => {
+          if (perm === 'later' || perm === 'dismissed') { setOrbState('idle'); return; }
           const msg = perm === 'granted'
             ? "Background mode is on. Keep me open, switch to any app, and I'll send you a notification when a reply is ready. For a home-screen icon, use your browser's menu and pick Add to Home screen or Install app."
             : perm === 'unsupported'

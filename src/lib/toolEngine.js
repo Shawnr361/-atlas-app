@@ -136,6 +136,9 @@ async function executeCrawlTool(text, onStep) {
       body: JSON.stringify({ action: 'crawl', url, question: text, maxPages: 8 }),
     });
     const data = await res.json();
+    if (data?.sign_in) {
+      import('@/lib/attention').then(({ askToSignIn }) => askToSignIn(data.sign_in, 'Part of this site is behind a sign-in.')).catch(() => {});
+    }
     if (data?.success) {
       onStep?.(`Read ${data.pages.length} page(s).`);
       const list = data.pages.map((p, i) => `[${i + 1}] ${p.title || p.url} - ${p.url}`).join('\n');
