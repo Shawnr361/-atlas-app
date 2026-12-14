@@ -17,7 +17,44 @@ const dead = new Map(); // model id -> time it failed for good
 const noCredit = new Map(); // paid model id -> time OpenRouter said there's no credit (short skip)
 const NO_CREDIT_TTL = 5 * 60 * 1000;
 
-export const hasKey = () => !!process.env.OPENROUTER_API_KEY;
+export const hasOpenRouter = () => !!process.env.OPENROUTER_API_KEY;
+export const hasGemini = () => !!process.env.GEMINI_API_KEY;
+export const hasKey = () => hasOpenRouter() || hasGemini();
+
+// === Google Gemini: Atlas's backup brain (GEMINI_API_KEY, a free Google AI Studio key).
+// It takes over when OpenRouter's free allowance runs out or its models fail, and it is
+// tried first for pictures because it reads photos well. Chain ids look like "gemini:<model>".
+const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const GEMINI_FALLBACK = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+let geminiCache = { at: 0, ids: [] };
+async function geminiModels() {
+  if (!hasGemini()) return [];
+  if (geminiCache.ids.length && Date.now() - geminiCache.at < LIST_TTL) return geminiCache.ids;
+  try {
+    const ctrl = new AbortController();
+    const cap = setTimeout(() => ctrl.abort(), 5000);
+    const r = await fetch(`${GEMINI_BASE}/models?pageSize=200`, { signal: ctrl.signal, headers: { 'x-goog-api-key': process.env.GEMINI_API_KEY } });
+    clearTimeout(cap);
+    const j = await r.json();
+    const names = (j?.models || [])
+      .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map((m) => String(m.name || '').replace(/^models\//, ''))
+      .filter((n) => /^gemini-(\d+(\.\d+)?-)?flash(-lite)?(-latest)?$/.test(n));
+    const ver = (n) => Number((n.match(/^gemini-(\d+(?:\.\d+)?)/) || [])[1] || 0);
+    // Newest full Flash first, then Lite; "latest" aliases sort with the newest.
+    names.sort((a, b) => (/-lite/.test(a) - /-lite/.test(b)) || ((ver(b) || 99) - (ver(a) || 99)));
+    const ids = [...new Set(names)].slice(0, 3);
+    if (ids.length) geminiCache = { at: Date.now(), ids };
+  } catch {}
+  return geminiCache.ids.length ? geminiCache.ids : GEMINI_FALLBACK;
+}
+const geminiChain = async () => (await geminiModels()).map((m) => `gemini:${m}`);
+
+// After OpenRouter says the free daily allowance is used up, skip its free models until
+// it resets at midnight UTC (1 AM Kaduna time), so Gemini answers straight away.
+let freeOutUntil = 0;
+const nextUtcMidnight = () => { const d = new Date(); d.setUTCHours(24, 0, 0, 0); return d.getTime(); };
+const freeOut = (id) => Date.now() < freeOutUntil && (String(id).endsWith(':free') || id === 'openrouter/free');
 
 async function fetchAllModels() {
   if (allCache.models.length && Date.now() - allCache.at < LIST_TTL) return allCache.models;
@@ -105,8 +142,10 @@ export async function visionChain(preferred) {
   // If OpenRouter's model list couldn't be read, try well-known free models that can see.
   if (!live.length) live.push('google/gemma-3-27b-it:free', 'meta-llama/llama-4-maverick:free', 'mistralai/mistral-small-3.2-24b-instruct:free');
   const pick = preferred && (!byId.size || takesImages(byId.get(preferred))) ? preferred : null;
-  const chain = [pick, ...live, 'openrouter/free'].filter(Boolean);
-  return [...new Set(chain)].filter((id) => !isDead(id) && !isBroke(id)).slice(0, 5);
+  const g = await geminiChain();
+  const router = hasOpenRouter() ? [...live, 'openrouter/free'] : [];
+  const chain = [pick, ...g.slice(0, 2), ...router, ...g.slice(2)].filter(Boolean);
+  return [...new Set(chain)].filter((id) => !isDead(id) && !isBroke(id) && !freeOut(id)).slice(0, 6);
 }
 
 export async function modelChain(preferred) {
@@ -123,15 +162,30 @@ export async function modelChain(preferred) {
     live.push(id);
     if (live.length >= 4) break;
   }
-  const chain = [preferred, ...fromEnv, ...live, ...FALLBACK_FREE].filter(Boolean);
-  return [...new Set(chain)].filter((id) => !isDead(id) && !isBroke(id)).slice(0, 6);
+  const router = hasOpenRouter() ? [preferred, ...fromEnv, ...live, ...FALLBACK_FREE] : [];
+  const usable = [...new Set(router.filter(Boolean))].filter((id) => !isDead(id) && !isBroke(id) && !freeOut(id)).slice(0, 5);
+  // Gemini steps in after the OpenRouter models (first, when they're out for the day).
+  return [...new Set([...usable, ...(await geminiChain())])].filter((id) => !isDead(id));
 }
 
 async function callOne(model, messages, opts) {
   const ctrl = new AbortController();
   const cap = setTimeout(() => ctrl.abort(), opts.timeoutMs || 25000);
+  const google = String(model).startsWith('gemini:');
   try {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const askGoogle = (extra) => fetch(`${GEMINI_BASE}/openai/chat/completions`, {
+      method: 'POST',
+      signal: ctrl.signal,
+      headers: { Authorization: `Bearer ${process.env.GEMINI_API_KEY}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: model.slice(7), messages, max_tokens: opts.max_tokens || 2048, temperature: opts.temperature ?? 0.6, ...extra }),
+    });
+    let res = google ? await askGoogle({ reasoning_effort: 'low' }) : null;
+    // Some Gemini models don't take the thinking setting; ask again without it.
+    if (google && res.status === 400) {
+      const t = await res.clone().text();
+      if (/reasoning|thinking/i.test(t)) res = await askGoogle({});
+    }
+    if (!google) res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
       signal: ctrl.signal,
       headers: {
@@ -148,7 +202,7 @@ async function callOne(model, messages, opts) {
     try { data = JSON.parse(text); } catch { return { ok: false, error: `${model}: bad JSON` }; }
     const reply = data?.choices?.[0]?.message?.content;
     if (!reply) return { ok: false, error: `${model}: empty reply` };
-    return { ok: true, reply, model: data.model || model };
+    return { ok: true, reply, model: google ? model : (data.model || model) };
   } catch (e) {
     return { ok: false, error: `${model}: ${e?.name === 'AbortError' ? 'timed out' : e?.message || 'network error'}` };
   } finally { clearTimeout(cap); }
@@ -156,7 +210,7 @@ async function callOne(model, messages, opts) {
 
 // Tries each model in turn. Returns {ok, reply, model, tried} or {ok:false, error, tried}.
 export async function think(messages, opts = {}) {
-  if (!hasKey()) return { ok: false, code: 'no_key', error: 'OPENROUTER_API_KEY is not set in Vercel.' };
+  if (!hasKey()) return { ok: false, code: 'no_key', error: 'No AI key is set in Vercel (OPENROUTER_API_KEY or GEMINI_API_KEY).' };
   if (typeof messages === 'string') messages = [{ role: 'user', content: messages }];
   const tried = [];
   const deadline = Date.now() + (opts.budgetMs || 50000);
@@ -180,14 +234,20 @@ export async function think(messages, opts = {}) {
       }
       return { ...r, tried };
     }
-    if (r.status === 401) return { ok: false, code: 'key_problem', error: r.error, tried };
+    if (/free-models-per-day/i.test(r.error || '')) freeOutUntil = nextUtcMidnight();
+    // A rejected key stops the chain only when no other provider is left to try.
+    if (r.status === 401 || (String(model).startsWith('gemini:') && (r.status === 400 || r.status === 403) && /api.?key/i.test(r.error || ''))) {
+      const other = chain.slice(i + 1).some((m) => String(m).startsWith('gemini:') !== String(model).startsWith('gemini:'));
+      if (!other) return { ok: false, code: 'key_problem', error: r.error, tried };
+      continue;
+    }
     // A text-only model refusing a picture isn't broken, so only mark it when it's not about images.
     const aboutImages = seeing && /image/i.test(r.error || '');
     if (!aboutImages && (r.status === 404 || (r.status === 400 && /not a valid model|no endpoints/i.test(r.error || '')))) dead.set(model, Date.now());
     if (r.status === 402 && !String(model).endsWith(':free')) noCredit.set(model, Date.now());
   }
   // OpenRouter gives accounts with no credit a small number of free requests a day.
-  if (tried.some(t => /free-models-per-day/i.test(t))) {
+  if (tried.some(t => /free-models-per-day/i.test(t)) && !tried.some((t) => /^gemini:/.test(t))) {
     return { ok: false, code: 'daily_limit', error: "I've used up today's free AI allowance. It resets at 1 AM Kaduna time.", tried };
   }
   return { ok: false, code: 'all_failed', error: 'Every model in the chain failed.', tried };
