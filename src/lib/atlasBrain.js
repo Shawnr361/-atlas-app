@@ -125,6 +125,8 @@ async function directRequest(messages) {
     clearTimeout(cap);
     const m = (e && e.name === 'AbortError') ? 'timed out after 12s' : (e && e.message) || 'network error';
     return '⚠️ Brain call failed: ' + m + ' (model: ' + model + '). Check the key/model in Settings.';
+  } finally {
+    clearTimeout(cap);
   }
 }
 
@@ -184,11 +186,10 @@ export async function localLLMResponse(input) {
 }
 
 export async function localInternetResponse(input) {
-  // Web search isn't connected yet; answer from knowledge so the chain always ends.
   const t = textOf(input);
   return orRequest([
     { role: 'system', content: buildSystemPrompt() },
-    { role: 'user', content: '(Live web search is not connected yet — answer from what you know and say so briefly.) ' + (t || '...') },
+    { role: 'user', content: t || '...' },
   ]);
 }
 
