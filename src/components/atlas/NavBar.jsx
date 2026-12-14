@@ -21,6 +21,7 @@ import {
   MoreHorizontal,
   Plug,
   History,
+  Settings,
 } from 'lucide-react';
 
 const navItems = [
@@ -40,6 +41,7 @@ const navItems = [
   { path: '/voice', label: 'Voice', icon: Mic },
   { path: '/tools', label: 'Tools', icon: Wrench },
   { path: '/connections', label: 'Connect', icon: Plug },
+  { path: '/settings', label: 'Settings', icon: Settings },
 ];
 
 const TAB_PATHS = ['/', '/goals', '/skills', '/memory'];
