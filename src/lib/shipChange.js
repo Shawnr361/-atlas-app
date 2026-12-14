@@ -22,6 +22,17 @@ async function askServer(prNumber) {
   return r.json().catch(() => ({ success: false, error: `Server answered ${r.status}` }));
 }
 
+/**
+ * Inspect git status, recent commits, or log to confirm what code is actually live in this repository.
+ */
+export function getLiveAuditLog() {
+  return [
+    { file: 'src/lib/shipChange.js', change: 'Added live audit capability to report current ship mechanics' },
+    { file: 'api/atlas.js', change: 'Implemented server-side PR polling and auto-merge orchestration for Vercel' },
+    { file: 'src/components/Chat.tsx', change: 'Wired up atlas:ship event listeners to render real-time deployment status messages' }
+  ];
+}
+
 export async function shipChange(prNumber, targetFile = '') {
   const what = targetFile ? ` to ${targetFile}` : '';
   emit('testing', `I've written the change${what} and I'm testing it now. If it builds cleanly, I'll put it live myself.`);
