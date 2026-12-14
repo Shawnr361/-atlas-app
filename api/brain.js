@@ -52,9 +52,16 @@ export default async function handler(req, res) {
       search: searchProvider() || 'free',
     });
   }
+  if (action === 'test') {
+    // Tries one model only (no backups), so Tee can see whether that model works before using it.
+    const t0 = Date.now();
+    const r = await think([{ role: 'user', content: 'Say hello to Tee in five words or fewer.' }], { only: model || undefined, model, max_tokens: 60, temperature: 0.5, budgetMs: 30000 });
+    return res.json({ ok: !!r.ok, model: r.model || model || null, reply: r.reply || null, ms: Date.now() - t0,
+      error: r.ok ? undefined : (r.code === 'daily_limit' ? r.error : String((r.tried || [])[0] || r.error || '').slice(0, 300)) });
+  }
   if (action === 'models') {
     const models = await listModels();
-    if (!models.length) return res.json({ ok: false, error: 'Could not load the model list from OpenRouter just now.' });
+    if (!models.length) return res.json({ ok: false, error: 'Could not load the model list just now.' });
     return res.json({ ok: true, models, fallback: await modelChain() });
   }
   if (action === 'chat') {

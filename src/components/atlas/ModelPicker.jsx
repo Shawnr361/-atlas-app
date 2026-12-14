@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Search, Check, Loader2, Sparkles } from 'lucide-react';
+import { Search, Check, Loader2, Sparkles, Zap } from 'lucide-react';
 import { currentModel, setBrainModel, fetchModelList } from '@/lib/brainModel';
 
 // Families shown first, the ones Tee asked about (Claude, GPT, Gemini) at the top.
 const FAMILY_ORDER = ['anthropic', 'openai', 'google', 'deepseek', 'meta-llama', 'qwen', 'x-ai', 'mistralai', 'moonshotai', 'z-ai'];
-const famRank = (id) => { const i = FAMILY_ORDER.indexOf(String(id).split('/')[0]); return i < 0 ? FAMILY_ORDER.length : i; };
+// Google models on Tee's own key come first: they're free and don't use OpenRouter's allowance.
+const famRank = (id) => { if (String(id).startsWith('gemini:')) return -1; const i = FAMILY_ORDER.indexOf(String(id).split('/')[0]); return i < 0 ? FAMILY_ORDER.length : i; };
 const price = (m) => (m.free ? 'FREE' : `$${m.input_per_1m} in · $${m.output_per_1m} out / 1M`);
 
 export default function ModelPicker({ onPick }) {
@@ -14,6 +15,27 @@ export default function ModelPicker({ onPick }) {
   const [filter, setFilter] = useState('all'); // all | free | paid
   const [picked, setPicked] = useState(currentModel());
   const [saving, setSaving] = useState('');
+  const [test, setTest] = useState(null); // null | {state:'testing'} | {ok, text}
+
+  // Tries the chosen model on its own (automatic tries the whole chain), and says how long it took.
+  const runTest = async () => {
+    setTest({ state: 'testing' });
+    try {
+      const r = await fetch('/api/brain', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'test', model: picked || undefined }) });
+      const j = await r.json().catch(() => ({}));
+      const secs = j.ms ? ` in ${(j.ms / 1000).toFixed(1)} s` : '';
+      const who = String(j.model || picked || 'Atlas').replace(/^gemini:/, '');
+      if (j.ok) setTest({ ok: true, text: `${who} answered${secs}: "${String(j.reply || '').trim().slice(0, 80)}"` });
+      else {
+        const e = String(j.error || `server ${r.status}`);
+        const plain = /free-models-per-day|exceeded your current quota|RESOURCE_EXHAUSTED|429/i.test(e) ? `${who} has used today's free allowance. Pick another model, or go back to automatic.`
+          : /402|credit/i.test(e) ? `${who} needs OpenRouter credit.`
+          : /timed out/i.test(e) ? `${who} didn't answer in time.`
+          : /404|not a valid model|no endpoints/i.test(e) ? `${who} isn't available right now.` : `${who} didn't answer: ${e.slice(0, 120)}`;
+        setTest({ ok: false, text: plain });
+      }
+    } catch (e) { setTest({ ok: false, text: 'Could not reach Atlas: ' + ((e && e.message) || 'network error') }); }
+  };
 
   const load = (force) => {
     setError('');
@@ -45,6 +67,7 @@ export default function ModelPicker({ onPick }) {
     await setBrainModel(id, m || {});
     setPicked(id);
     setSaving('');
+    setTest(null);
     onPick?.(id, m);
   };
 
@@ -61,6 +84,14 @@ export default function ModelPicker({ onPick }) {
           <p className="text-[9px] font-mono text-amber-300/80 mt-1 leading-relaxed">
             Paid: each message uses your OpenRouter credit ({price(pickedInfo)}). If there's no credit, a free model answers instead.
           </p>
+        )}
+        <div className="mt-2 flex items-center gap-3">
+          <button onClick={runTest} disabled={test?.state === 'testing'} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-cyan-500/40 text-[10px] font-mono uppercase tracking-widest text-cyan-200 hover:bg-cyan-500/10 disabled:opacity-50">
+            {test?.state === 'testing' ? <Loader2 className="w-3 h-3 animate-spin" /> : <Zap className="w-3 h-3" />} {test?.state === 'testing' ? 'Testing…' : 'Test this model'}
+          </button>
+        </div>
+        {test && test.state !== 'testing' && (
+          <p className={`text-[10px] font-mono mt-1.5 leading-relaxed ${test.ok ? 'text-emerald-300' : 'text-amber-300'}`}>{test.ok ? '✓ ' : '⚠ '}{test.text}</p>
         )}
         {picked && (
           <button onClick={() => choose(null)} className="mt-1.5 text-[9px] font-mono uppercase tracking-widest text-slate-400 hover:text-cyan-300">
@@ -84,7 +115,7 @@ export default function ModelPicker({ onPick }) {
         <p className="text-[10px] font-mono text-rose-300/90">{error} <button onClick={() => load(true)} className="underline">Try again</button></p>
       )}
       {!list && !error && (
-        <p className="text-[10px] font-mono text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> Loading models from OpenRouter…</p>
+        <p className="text-[10px] font-mono text-slate-500 flex items-center gap-1.5"><Loader2 className="w-3 h-3 animate-spin" /> Loading models…</p>
       )}
 
       {list && (
@@ -96,8 +127,8 @@ export default function ModelPicker({ onPick }) {
                 <p className="text-[11px] text-slate-100 truncate">{m.name}</p>
                 <p className="text-[9px] font-mono text-slate-500 truncate">{m.id}</p>
               </div>
-              <span className={`shrink-0 text-[8px] font-mono px-1.5 py-0.5 rounded border ${m.free ? 'text-emerald-300 border-emerald-500/40' : 'text-amber-300 border-amber-500/40'}`}>
-                {m.free ? 'FREE' : 'PAID'}
+              <span className={`shrink-0 text-[8px] font-mono px-1.5 py-0.5 rounded border ${m.used_up ? 'text-slate-400 border-slate-600' : m.google ? 'text-sky-300 border-sky-500/40' : m.free ? 'text-emerald-300 border-emerald-500/40' : 'text-amber-300 border-amber-500/40'}`}>
+                {m.used_up ? 'USED UP TODAY' : m.google ? 'GOOGLE · FREE' : m.free ? 'FREE' : 'PAID'}
               </span>
               {saving === m.id ? <Loader2 className="w-3.5 h-3.5 text-cyan-300 animate-spin shrink-0" />
                 : picked === m.id ? <Check className="w-3.5 h-3.5 text-cyan-300 shrink-0" /> : null}

@@ -148,7 +148,12 @@ const isFreeModel = (m) => String(m.id || '').endsWith(':free') ||
 // Prices are US dollars per million tokens.
 export async function listModels() {
   const models = await fetchAllModels();
-  return models.map((m) => {
+  const nice = (m) => m.replace(/^gemini-/, 'Gemini ').replace(/^gemma-/, 'Gemma ').replace(/-flash-lite$/, ' Flash-Lite').replace(/-flash$/, ' Flash').replace(/-it$/, '').replace(/-/g, ' ');
+  const google = hasGemini() ? (await googleModelList()).map((m) => ({
+    id: `gemini:${m}`, name: `Google ${nice(m)} (your Google key)`, free: true, google: true,
+    input_per_1m: 0, output_per_1m: 0, context: 0, created: 4e9, unavailable: false, used_up: googleOut(m),
+  })) : [];
+  return [...google, ...models.map((m) => {
     const free = isFreeModel(m);
     const per1M = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.round(n * 1e6 * 100) / 100 : 0; };
     return {
@@ -161,7 +166,7 @@ export async function listModels() {
       created: m.created || 0,
       unavailable: isDead(m.id),
     };
-  }).filter((m) => m.id && m.id !== 'openrouter/auto');
+  }).filter((m) => m.id && m.id !== 'openrouter/auto')];
 }
 
 async function liveFreeModels() {
@@ -209,7 +214,7 @@ export async function visionChain(preferred) {
   }
   // If OpenRouter's model list couldn't be read, try well-known free models that can see.
   if (!live.length) live.push('google/gemma-3-27b-it:free', 'meta-llama/llama-4-maverick:free', 'mistralai/mistral-small-3.2-24b-instruct:free');
-  const pick = preferred && (!byId.size || takesImages(byId.get(preferred))) ? preferred : null;
+  const pick = preferred && (String(preferred).startsWith('gemini:') || !byId.size || takesImages(byId.get(preferred))) ? preferred : null;
   const g = await geminiChain();
   const router = hasOpenRouter() ? [...live, 'openrouter/free'] : [];
   const chain = [pick, ...g, ...router].filter(Boolean);
@@ -230,10 +235,12 @@ export async function modelChain(preferred) {
     live.push(id);
     if (live.length >= 4) break;
   }
+  const gPick = String(preferred || '').startsWith('gemini:') ? preferred : null;
+  if (gPick) preferred = null;
   const router = hasOpenRouter() ? [preferred, ...fromEnv, ...live, ...FALLBACK_FREE] : [];
   const usable = [...new Set(router.filter(Boolean))].filter((id) => !isDead(id) && !isBroke(id) && !freeOut(id)).slice(0, 5);
   // Gemini steps in after the OpenRouter models (first, when they're out for the day).
-  return [...new Set([...usable, ...(await geminiChain())])].filter((id) => !isDead(id));
+  return [...new Set([gPick, ...usable, ...(await geminiChain())].filter(Boolean))].filter((id) => !isDead(id));
 }
 
 async function callOne(model, messages, opts) {
@@ -289,7 +296,7 @@ export async function think(messages, opts = {}) {
   const seeing = hasImages(messages);
   // Quick picture questions (the camera) go straight to Google's fastest picture models.
   const quick = !!(opts.fast && seeing && hasGemini());
-  let chain = quick ? await geminiChain('quick') : seeing ? await visionChain(opts.model) : await modelChain(opts.model);
+  let chain = opts.only ? [opts.only] : quick ? await geminiChain('quick') : seeing ? await visionChain(opts.model) : await modelChain(opts.model);
   if (quick && !chain.length) chain = await visionChain(opts.model);
   for (let i = 0; i < chain.length; i++) {
     const model = chain[i];
