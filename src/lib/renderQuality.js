@@ -56,7 +56,7 @@ export const CAMERA_CONFIG = {
   fov: 50,
   near: 0.05,
   far: 100,
-  position: [0, 0.3, 3.2],  // closer camera — nanobots fill more of the screen
+  position: [0, 0, 3.2],  // level with the orb's centre, so the nanobot core sits inside the orb
 };
 
 // === Apply renderer quality settings ===

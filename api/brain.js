@@ -1,7 +1,8 @@
 // api/brain.js: ATLAS's own brain endpoint (owner only).
 // POST {action:'chat', messages, model?} -> {ok, reply, model}
+// POST {action:'models'} -> every OpenRouter text model with free/paid and price per 1M tokens
 // POST {action:'status'} -> what is set up on the server (never the values themselves).
-import { think, hasKey, modelChain } from './_lib/llm.js';
+import { think, hasKey, modelChain, listModels } from './_lib/llm.js';
 import { requireOwner, readBody } from './_lib/gate.js';
 import { dbUrl } from './_lib/db.js';
 import { isConfigured as githubReady } from './_lib/github.js';
@@ -23,6 +24,11 @@ export default async function handler(req, res) {
       passcode: !!process.env.ATLAS_PASSCODE,
       search: searchProvider() || 'free',
     });
+  }
+  if (action === 'models') {
+    const models = await listModels();
+    if (!models.length) return res.json({ ok: false, error: 'Could not load the model list from OpenRouter just now.' });
+    return res.json({ ok: true, models, fallback: await modelChain() });
   }
   if (action === 'chat') {
     if (!Array.isArray(messages) || !messages.length) return res.status(400).json({ ok: false, error: 'messages required' });

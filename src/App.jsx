@@ -29,8 +29,10 @@ import ResearchLab from '@/pages/ResearchLab';
 import PasscodeGate from '@/components/atlas/PasscodeGate';
 import { syncFromServer } from '@/api/base44Client';
 import { seedCoreRecords } from '@/lib/seedCore';
+import { loadBrainModel } from '@/lib/brainModel';
 import PageErrorBoundary from '@/components/atlas/PageErrorBoundary';
 import ToolsPage from '@/pages/ToolsPage';
+import Connections from '@/pages/Connections';
 import AttentionPopup from '@/components/atlas/AttentionPopup';
 
 const queryClient = new QueryClient();
@@ -79,6 +81,7 @@ const AnimatedRoutes = () => {
         <Route path="/knowledge" element={<PageTransition><KnowledgeGraph /></PageTransition>} />
         <Route path="/research" element={<PageTransition><ResearchLab /></PageTransition>} />
         <Route path="/tools" element={<PageTransition><ToolsPage /></PageTransition>} />
+        <Route path="/connections" element={<PageTransition><Connections /></PageTransition>} />
         <Route path="*" element={<PageTransition><PageNotFound /></PageTransition>} />
       </Routes>
     </AnimatePresence>
@@ -88,7 +91,7 @@ const AnimatedRoutes = () => {
 function App() {
   const [unlocked, setUnlocked] = useState(false);
   if (!unlocked) {
-    return <PasscodeGate onUnlock={() => { syncFromServer().then(() => seedCoreRecords()).finally(() => setUnlocked(true)); }} />;
+    return <PasscodeGate onUnlock={() => { syncFromServer().then(() => Promise.all([seedCoreRecords(), loadBrainModel(), import('@/lib/connections').then((m) => m.listConnections()).catch(() => {})])).finally(() => setUnlocked(true)); }} />;
   }
   return (
     <AuthProvider>

@@ -12,22 +12,58 @@ const LIST_TTL = 30 * 60 * 1000;
 const DEAD_TTL = 60 * 60 * 1000;
 
 let freeCache = { at: 0, ids: [] };
+let allCache = { at: 0, models: [] };
 const dead = new Map(); // model id -> time it failed for good
+const noCredit = new Map(); // paid model id -> time OpenRouter said there's no credit (short skip)
+const NO_CREDIT_TTL = 5 * 60 * 1000;
 
 export const hasKey = () => !!process.env.OPENROUTER_API_KEY;
+
+async function fetchAllModels() {
+  if (allCache.models.length && Date.now() - allCache.at < LIST_TTL) return allCache.models;
+  try {
+    const ctrl = new AbortController();
+    const cap = setTimeout(() => ctrl.abort(), 5000);
+    const r = await fetch('https://openrouter.ai/api/v1/models', { signal: ctrl.signal });
+    clearTimeout(cap);
+    const j = await r.json();
+    const models = (j?.data || []).filter((m) => {
+      const out = m.architecture?.output_modalities;
+      return !(Array.isArray(out) && !out.includes('text'));
+    });
+    if (models.length) allCache = { at: Date.now(), models };
+  } catch {}
+  return allCache.models;
+}
+
+const isFreeModel = (m) => String(m.id || '').endsWith(':free') ||
+  (m.pricing && Number(m.pricing.prompt) === 0 && Number(m.pricing.completion) === 0);
+
+// Every text model OpenRouter offers today, for the model picker.
+// Prices are US dollars per million tokens.
+export async function listModels() {
+  const models = await fetchAllModels();
+  return models.map((m) => {
+    const free = isFreeModel(m);
+    const per1M = (v) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.round(n * 1e6 * 100) / 100 : 0; };
+    return {
+      id: m.id,
+      name: m.name || m.id,
+      free,
+      input_per_1m: free ? 0 : per1M(m.pricing?.prompt),
+      output_per_1m: free ? 0 : per1M(m.pricing?.completion),
+      context: m.context_length || 0,
+      created: m.created || 0,
+      unavailable: isDead(m.id),
+    };
+  }).filter((m) => m.id && m.id !== 'openrouter/auto');
+}
 
 async function liveFreeModels() {
   if (freeCache.ids.length && Date.now() - freeCache.at < LIST_TTL) return freeCache.ids;
   try {
-    const ctrl = new AbortController();
-    const cap = setTimeout(() => ctrl.abort(), 4000);
-    const r = await fetch('https://openrouter.ai/api/v1/models', { signal: ctrl.signal });
-    clearTimeout(cap);
-    const j = await r.json();
-    const list = (j?.data || []).filter((m) => {
+    const list = (await fetchAllModels()).filter((m) => {
       if (!String(m.id || '').endsWith(':free')) return false;
-      const out = m.architecture?.output_modalities;
-      if (Array.isArray(out) && !out.includes('text')) return false;
       return (m.context_length || 0) >= 16000;
     });
     const rank = (id) => { const i = FAMILY_RANK.findIndex((f) => id.startsWith(f + '/')); return i < 0 ? FAMILY_RANK.length : i; };
@@ -38,7 +74,8 @@ async function liveFreeModels() {
   return freeCache.ids;
 }
 
-const isDead = (id) => { const t = dead.get(id); if (!t) return false; if (Date.now() - t > DEAD_TTL) { dead.delete(id); return false; } return true; };
+function isDead(id) { const t = dead.get(id); if (!t) return false; if (Date.now() - t > DEAD_TTL) { dead.delete(id); return false; } return true; }
+const isBroke = (id) => { const t = noCredit.get(id); if (!t) return false; if (Date.now() - t > NO_CREDIT_TTL) { noCredit.delete(id); return false; } return true; };
 
 export async function modelChain(preferred) {
   const fromEnv = (process.env.OPENROUTER_MODELS || process.env.OPENROUTER_MODEL || '')
@@ -55,7 +92,7 @@ export async function modelChain(preferred) {
     if (live.length >= 4) break;
   }
   const chain = [preferred, ...fromEnv, ...live, ...FALLBACK_FREE].filter(Boolean);
-  return [...new Set(chain)].filter((id) => !isDead(id)).slice(0, 6);
+  return [...new Set(chain)].filter((id) => !isDead(id) && !isBroke(id)).slice(0, 6);
 }
 
 async function callOne(model, messages, opts) {
@@ -100,10 +137,19 @@ export async function think(messages, opts = {}) {
     const share = Math.max(8000, Math.floor(left / Math.min(3, chain.length - i)));
     const r = await callOne(model, messages, { ...opts, timeoutMs: Math.min(opts.timeoutMs || 20000, share, left) });
     tried.push(r.ok ? model : r.error);
-    if (r.ok) return { ...r, tried };
+    if (r.ok) {
+      // Tell the caller when the model Tee picked didn't answer and a free one stepped in.
+      if (opts.model && model !== opts.model) {
+        const first = tried[0] || '';
+        const reason = /: 402\b/.test(first) || isBroke(opts.model) ? 'no_credit'
+          : isDead(opts.model) ? 'unavailable' : /timed out/.test(first) ? 'slow' : 'failed';
+        return { ...r, tried, fallback_from: opts.model, fallback_reason: reason };
+      }
+      return { ...r, tried };
+    }
     if (r.status === 401) return { ok: false, code: 'key_problem', error: r.error, tried };
     if (r.status === 404 || (r.status === 400 && /not a valid model|no endpoints/i.test(r.error || ''))) dead.set(model, Date.now());
-    if (r.status === 402 && !String(model).endsWith(':free')) dead.set(model, Date.now());
+    if (r.status === 402 && !String(model).endsWith(':free')) noCredit.set(model, Date.now());
   }
   return { ok: false, code: 'all_failed', error: 'Every model in the chain failed.', tried };
 }

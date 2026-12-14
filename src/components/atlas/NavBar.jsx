@@ -19,6 +19,7 @@ import {
   FlaskConical,
   Wrench,
   MoreHorizontal,
+  Plug,
 } from 'lucide-react';
 
 const navItems = [
@@ -36,6 +37,7 @@ const navItems = [
   { path: '/performance', label: 'Perf', icon: Activity },
   { path: '/voice', label: 'Voice', icon: Mic },
   { path: '/tools', label: 'Tools', icon: Wrench },
+  { path: '/connections', label: 'Connect', icon: Plug },
 ];
 
 const TAB_PATHS = ['/', '/goals', '/skills', '/memory'];

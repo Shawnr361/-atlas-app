@@ -5,6 +5,7 @@ import { X, Check, Key, AlertTriangle, Activity } from 'lucide-react';
 import { useAtlasSettings } from '@/lib/AtlasSettingsContext';
 import { getVoiceDescription, hasNigerianVoice } from '@/lib/nigerianVoice';
 import { pingConnection } from '@/lib/atlasBrain';
+import ModelPicker from '@/components/atlas/ModelPicker';
 
 const SETTING_OPTIONS = [
   { key: 'voiceType', label: 'Voice', values: ['female', 'male'], displayValues: ['FEMALE', 'MALE'] },
@@ -147,9 +148,8 @@ export default function SettingsPanel({ onClose, onConfirm }) {
             <p className="text-[9px] font-mono text-amber-300/90 mt-1.5 flex items-center gap-1"><AlertTriangle className="w-3 h-3" /> your key contained hidden characters — they'll be cleaned on Save.</p>
           )}
 
-          <label className="text-[9px] font-mono text-slate-500 uppercase tracking-widest block mb-1.5 mt-4">OR_MODEL</label>
-          <input type="text" value={model} onChange={(e) => { setModel(e.target.value); setDirty(true); }} placeholder="openai/gpt-4o-mini" className="w-full bg-slate-800/60 border border-slate-700/60 rounded-lg px-3 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:border-cyan-500/60 focus:outline-none font-mono" />
-          <p className="text-[9px] font-mono text-slate-600 mt-1.5 leading-relaxed">Type the exact model your key can use. Free-tier? paste one: <span className="text-cyan-300/70">deepseek/deepseek-chat-v3-0324:free</span> · <span className="text-cyan-300/70">google/gemini-2.0-flash-exp:free</span></p>
+          <label className="text-[9px] font-mono text-slate-500 uppercase tracking-widest block mb-1.5 mt-4">Brain model</label>
+          <ModelPicker onPick={(id) => setModel(id)} />
 
           <div className="mt-4 flex gap-2">
             <button onClick={handleSave} className={`flex-1 py-2.5 rounded-lg text-xs font-mono tracking-widest uppercase border transition-all ${saved ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40' : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/25'}`}>

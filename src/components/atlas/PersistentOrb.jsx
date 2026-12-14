@@ -758,6 +758,24 @@ export default function PersistentOrb() {
       return;
     }
 
+    // === CONNECTED APPS — "check my Paystack balance" when Paystack is connected.
+    // Reads run straight away; anything that sends, pays or changes asks Tee first. ===
+    try {
+      const { detectConnectionIntent, runConnectionRequest } = await import('@/lib/connections');
+      const conn = detectConnectionIntent(text);
+      if (conn) {
+        const out = await runConnectionRequest(conn);
+        const msg = out.text || `I couldn't get an answer from ${conn.name}.`;
+        setUserMessage('');
+        setResponse(msg);
+        setVizType('expressive');
+        speak(msg);
+        setTextInput('');
+        setOrbState('idle');
+        return;
+      }
+    } catch {}
+
     if (detectCreatorAccess(text)) {
       activate();
       setActive(false);

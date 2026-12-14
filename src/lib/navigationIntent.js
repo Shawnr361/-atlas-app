@@ -17,6 +17,7 @@ const PAGE_MAP = [
   { route: '/agents', label: 'agent dashboard', keywords: ['agent', 'agents', 'specialist', 'specialists', 'agent dashboard'] },
   { route: '/capabilities', label: 'capability manager', keywords: ['capabilit', 'capability manager', 'capabilities'] },
   { route: '/performance', label: 'performance monitor', keywords: ['performance', 'performance monitor', 'metrics'] },
+  { route: '/connections', label: 'connections', keywords: ['connections', 'connected apps', 'my apps', 'model picker', 'brain model', 'choose model', 'change model', 'webhook', 'webhooks'] },
   { route: '/knowledge', label: 'knowledge graph', keywords: ['knowledge', 'knowledge graph', 'knowledge base'] },
 ];
 

@@ -51,7 +51,7 @@ export async function orRequest(messages) {
     });
     clearTimeout(cap);
     const j = await r.json().catch(() => ({}));
-    if (j.ok && j.reply) { lastModel = j.model || lastModel; return j.reply; }
+    if (j.ok && j.reply) { lastModel = j.model || lastModel; if (j.fallback_from) noteFallback(j); return j.reply; }
     if (j.code !== 'no_key' || !readKey()) {
       if (j.code === 'no_key') return '⚠️ My brain has no key yet. Add OPENROUTER_API_KEY in Vercel → Settings → Environment Variables, then redeploy.';
       if (r.status === 401) return '⚠️ Locked. Reload the page and unlock ATLAS again.';
@@ -64,6 +64,22 @@ export async function orRequest(messages) {
 }
 
 let lastModel = '';
+
+// When the model Tee picked doesn't answer and a free one fills in, say so briefly
+// (at most once every 10 minutes), so a paid pick with no credit doesn't fail silently.
+let lastFallbackNote = 0;
+function noteFallback(j) {
+  if (Date.now() - lastFallbackNote < 10 * 60 * 1000) return;
+  lastFallbackNote = Date.now();
+  const picked = String(j.fallback_from).split('/').pop();
+  const why = j.fallback_reason === 'no_credit' ? `${picked} needs OpenRouter credit, and there isn't enough right now`
+    : j.fallback_reason === 'unavailable' ? `${picked} isn't available on OpenRouter right now`
+    : `${picked} didn't answer in time`;
+  import('@/components/ui/use-toast').then(({ toast }) => toast({
+    title: 'Used a free model instead',
+    description: `${why}, so a free model answered this one.`,
+  })).catch(() => {});
+}
 
 // Backup path: straight to OpenRouter with the key saved in this browser's Settings.
 async function directRequest(messages) {
@@ -282,6 +298,10 @@ export async function loadBrainContext(query = '', limit = 6) {
       const { getUserLocation } = await import('@/lib/userLocation');
       const loc = await getUserLocation();
       parts.push(`Taiwo is in ${loc.name}, Nigeria (West Africa Time, UTC+1). Use this place for weather and anything local.`);
+    } catch {}
+    try {
+      const apps = JSON.parse(localStorage.getItem('atlas_connection_names') || '[]').map((c) => c.name).filter(Boolean);
+      if (apps.length) parts.push(`Apps connected to me: ${apps.join(', ')}. When Taiwo names one, I reach it through my Connections, and I ask before anything that sends, pays or changes something.`);
     } catch {}
     const facts = listFacts();
     if (facts.length) parts.push('Things Taiwo asked me to remember (in Taiwo\'s own words, so "I" and "my" mean Taiwo):\n' + facts.slice(-40).map((f) => '- ' + f.fact).join('\n'));
