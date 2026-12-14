@@ -117,6 +117,16 @@ export default function PersistentOrb() {
   const [showVitalsDashboard, setShowVitalsDashboard] = useState(false);
   const [atlasThought, setAtlasThought] = useState('');
   const fileInputRef = useRef(null);
+  const chatBoxRef = useRef(null);
+  // Chat box grows with its text: wraps onto new lines up to about 5, then scrolls inside,
+  // and stays scrolled to the newest words while dictating.
+  useEffect(() => {
+    const el = chatBoxRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = Math.min(el.scrollHeight, 104) + 'px';
+    if (el.readOnly || el.selectionStart >= el.value.length) el.scrollTop = el.scrollHeight;
+  });
 
   const vizHoldTimerRef = useRef(null);
   const boundaryTimerRef = useRef(null);
@@ -2759,7 +2769,7 @@ export default function PersistentOrb() {
             />
           )}
         </AnimatePresence>
-        <div className="flex items-center gap-1 rounded-full border border-cyan-500/20 bg-slate-950/60 backdrop-blur-md px-1.5 py-1 transition-colors focus-within:border-cyan-500/40" style={{ boxShadow: '0 0 12px rgba(6,182,212,0.08)' }}>
+        <div className="flex items-end gap-1 rounded-[22px] border border-cyan-500/20 bg-slate-950/60 backdrop-blur-md px-1.5 py-1 transition-colors focus-within:border-cyan-500/40" style={{ boxShadow: '0 0 12px rgba(6,182,212,0.08)' }}>
         <input
           ref={fileInputRef}
           type="file"
@@ -2775,17 +2785,19 @@ export default function PersistentOrb() {
         >
           <Paperclip className="w-3.5 h-3.5" />
         </button>
-          <input
-            type="text"
+          <textarea
+            ref={chatBoxRef}
+            rows={1}
             value={dictating && listening ? [dictationBaseRef.current.trim(), liveTranscript].filter(Boolean).join(' ') : textInput}
             readOnly={dictating && listening}
             onChange={(e) => setTextInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') submitInput();
+              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submitInput(); }
             }}
             placeholder={dictating && listening ? 'Listening… speak, then tap stop to edit' : (attachedFile ? 'Add a message…' : 'Ask ATLAS…')}
             disabled={processing}
-            className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-400 outline-none px-1 min-w-0"
+            className="flex-1 bg-transparent text-sm leading-5 text-slate-100 placeholder-slate-400 outline-none px-1 py-1.5 min-w-0 resize-none overflow-y-auto break-words whitespace-pre-wrap"
+            style={{ maxHeight: 104 }}
           />
         <button
           onClick={() => {
