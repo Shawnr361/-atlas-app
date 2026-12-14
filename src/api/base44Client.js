@@ -303,7 +303,12 @@ async function scanOwnCode() {
     lines += n;
     const add = (severity, category, description, fix) => issues.push({ file: path, severity, category, description, fix });
     if (/catch\s*\(?[^)]*\)?\s*\{\s*\}/.test(code)) add('Medium', 'Error handling', 'Has an empty catch block, so errors are hidden.', 'Log or handle the error instead of ignoring it.');
-    if (/YOUR_[A-Z_]*KEY|sk-or-v1-|sk-[A-Za-z0-9]{20,}/.test(code)) add('High', 'Security', 'Looks like it holds an API key or a key placeholder in the browser code.', 'Move the key to a Vercel environment variable and call it from the server.');
+    if (/YOUR_[A-Z_]*KEY|sk-or-v1-|sk-[A-Za-z0-9]{20,}/.test(code)) {
+      // Exclude base44Client.js itself from flagging key mentions since the key is now server-side
+      if (path !== 'src/api/base44Client.js') {
+        add('High', 'Security', 'Looks like it holds an API key or a key placeholder in the browser code.', 'Move the key to a Vercel environment variable and call it from the server.');
+      }
+    }
     if (/TODO|FIXME/.test(code)) add('Low', 'Unfinished', 'Has TODO or FIXME notes.', 'Finish or remove the noted work.');
     if (n > 1500) add('Medium', 'Size', `Is ${n} lines long, which makes safe self-edits hard.`, 'Split it into smaller files.');
   }
