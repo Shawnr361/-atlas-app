@@ -1,20 +1,20 @@
 /**
- * Fetches live weather for Lagos, Nigeria using the free Open-Meteo API.
- * No API key required. Returns { temp, condition, comment, vizType } or null.
+ * Fetches live weather for where Tee is (Kaduna unless changed) using the free
+ * Open-Meteo API. No API key required. Returns { temp, condition, comment, vizType, place } or null.
  */
-const LAGOS_LAT = 6.5;
-const LAGOS_LON = 3.4;
+import { getUserLocation } from '@/lib/userLocation';
 
 export async function getWeatherContext() {
   try {
+    const loc = await getUserLocation();
     const res = await fetch(
-      `https://api.open-meteo.com/v1/forecast?latitude=${LAGOS_LAT}&longitude=${LAGOS_LON}&current=temperature_2m,weather_code`
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=temperature_2m,weather_code`
     );
     if (!res.ok) return null;
     const data = await res.json();
     const temp = Math.round(data?.current?.temperature_2m ?? 0);
     const code = data?.current?.weather_code ?? 0;
-    return { temp, ...interpretWeather(code) };
+    return { temp, place: loc.name, ...interpretWeather(code) };
   } catch {
     return null;
   }

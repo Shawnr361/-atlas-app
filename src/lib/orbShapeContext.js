@@ -94,8 +94,10 @@ export function getTimeOfDay() {
  */
 export async function fetchLagosWeather() {
   try {
+    const { getUserLocation } = await import('@/lib/userLocation');
+    const loc = await getUserLocation();
     const res = await fetch(
-      'https://api.open-meteo.com/v1/forecast?latitude=6.5&longitude=3.4&current=weather_code'
+      `https://api.open-meteo.com/v1/forecast?latitude=${loc.lat}&longitude=${loc.lon}&current=weather_code`
     );
     if (!res.ok) return 'clear';
     const data = await res.json();

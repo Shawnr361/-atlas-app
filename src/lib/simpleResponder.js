@@ -92,15 +92,15 @@ export async function asyncSimpleResponse(query) {
   let text;
   if (hasTime && hasDate) {
     text = weather
-      ? `It's ${timeStr} right now — and today's ${dateStr}. ${weather.comment} It's ${weather.temp}°C in Lagos.${maybeAdaptiveNote()}`
+      ? `It's ${timeStr} right now — and today's ${dateStr}. ${weather.comment} It's ${weather.temp}°C in ${weather.place || 'your area'}.${maybeAdaptiveNote()}`
       : `Right now it's ${timeStr}, and today is ${dateStr}.${maybeAdaptiveNote()}`;
   } else if (hasTime) {
     text = weather
-      ? `It's ${timeStr}. ${weather.comment} ${weather.temp}°C in Lagos right now.${maybeAdaptiveNote()}`
+      ? `It's ${timeStr}. ${weather.comment} ${weather.temp}°C in ${weather.place || 'your area'} right now.${maybeAdaptiveNote()}`
       : `It's ${timeStr} right now.${maybeAdaptiveNote()}`;
   } else {
     text = weather
-      ? `Today's ${dateStr}. ${weather.comment} ${weather.temp}°C in Lagos.`
+      ? `Today's ${dateStr}. ${weather.comment} ${weather.temp}°C in ${weather.place || 'your area'}.`
       : `Today is ${dateStr}.`;
   }
 

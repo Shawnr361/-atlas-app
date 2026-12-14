@@ -18,7 +18,7 @@ import { loadBrainContext, recordMemory, detectMemoryCommand, handleMemoryComman
 
 import { detectBusinessIntent, handleBusinessQuery } from '@/lib/biEngine';
 import ErrorLogPanel from '@/components/atlas/ErrorLogPanel';
-import { logError, getErrorLog } from '@/lib/errorLog';
+import { logError, getErrorLog, plainError } from '@/lib/errorLog';
 import { recordQuery } from '@/lib/conversationMemory';
 import { useCreatorMode } from '@/lib/CreatorModeContext';
 import { useAtlasSettings } from '@/lib/AtlasSettingsContext';
@@ -82,7 +82,9 @@ export default function PersistentOrb() {
   const [active, setActive] = useState(true);
   const [hovered, setHovered] = useState(false);
   const [spokenCharIndex, setSpokenCharIndex] = useState(0);
-  const [response, setResponse] = useState('');
+  const [response, setResponseRaw] = useState('');
+  // Technical errors become one short line; the full text goes to the error log.
+  const setResponse = useCallback((t) => setResponseRaw(typeof t === 'function' ? t : plainError(t)), []);
   const [userMessage, setUserMessage] = useState('');
   const [textInput, setTextInput] = useState('');
   const [vizType, setVizType] = useState('ambient');
@@ -214,6 +216,7 @@ export default function PersistentOrb() {
 
   const speak = useCallback((text, opts = {}) => {
     if (!text) return;
+    text = plainError(text);
     // Reply finished while you were in another app or tab: let you know
     holdScreenAwake(false);
     if (!opts.force) notifyIfAway('ATLAS replied', text);
@@ -725,6 +728,22 @@ export default function PersistentOrb() {
     setOrbState('processing');
     setActive(true);
     setUserMessage(text.trim());
+
+    // === LOCATION — "I'm in Kaduna", "use my location", "weather from Kaduna" ===
+    try {
+      const { detectLocationCommand, handleLocationCommand } = await import('@/lib/userLocation');
+      const locCmd = detectLocationCommand(text);
+      if (locCmd) {
+        const locMsg = await handleLocationCommand(locCmd);
+        setUserMessage('');
+        setResponse(locMsg);
+        setVizType('expressive');
+        speak(locMsg);
+        setTextInput('');
+        setOrbState('idle');
+        return;
+      }
+    } catch {}
 
     // === MEMORY — "remember that…", "forget that…", "what do you remember" ===
     const memCmd = detectMemoryCommand(text);
@@ -2551,6 +2570,14 @@ export default function PersistentOrb() {
                         spokenCharIndex={spokenCharIndex}
                         isSpeaking={speaking}
                       />
+                      {response.startsWith('⚠️') && getErrorLog().length > 0 && (
+                        <button
+                          onClick={() => setShowErrorLog(true)}
+                          className="mt-2 text-[10px] font-mono tracking-wider text-cyan-400/70 hover:text-cyan-300"
+                        >
+                          DETAILS
+                        </button>
+                      )}
                     </div>
                   </div>
                 </motion.div>

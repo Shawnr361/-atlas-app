@@ -1,16 +1,61 @@
 // api/_lib/llm.js: ATLAS's brain, server side. The OpenRouter key lives only in Vercel
 // (OPENROUTER_API_KEY) and never reaches the browser. Calls fail over down a chain of models,
 // the same idea as atlas-self's callChain, so one retired or busy model doesn't silence ATLAS.
+//
+// Free models come and go on OpenRouter, so the chain isn't fixed: it reads OpenRouter's
+// live model list (cached for 30 minutes) and picks the strongest free ones available today.
+// A model that answers "not found" or "no longer free" is skipped for an hour.
 
-const DEFAULT_CHAIN = ['openrouter/free', 'deepseek/deepseek-chat-v3-0324:free', 'meta-llama/llama-3.3-70b-instruct:free'];
+const FALLBACK_FREE = ['openrouter/free'];
+const FAMILY_RANK = ['deepseek', 'qwen', 'meta-llama', 'google', 'openai', 'mistralai', 'z-ai', 'moonshotai', 'nvidia', 'microsoft'];
+const LIST_TTL = 30 * 60 * 1000;
+const DEAD_TTL = 60 * 60 * 1000;
+
+let freeCache = { at: 0, ids: [] };
+const dead = new Map(); // model id -> time it failed for good
 
 export const hasKey = () => !!process.env.OPENROUTER_API_KEY;
 
-export function modelChain(preferred) {
+async function liveFreeModels() {
+  if (freeCache.ids.length && Date.now() - freeCache.at < LIST_TTL) return freeCache.ids;
+  try {
+    const ctrl = new AbortController();
+    const cap = setTimeout(() => ctrl.abort(), 4000);
+    const r = await fetch('https://openrouter.ai/api/v1/models', { signal: ctrl.signal });
+    clearTimeout(cap);
+    const j = await r.json();
+    const list = (j?.data || []).filter((m) => {
+      if (!String(m.id || '').endsWith(':free')) return false;
+      const out = m.architecture?.output_modalities;
+      if (Array.isArray(out) && !out.includes('text')) return false;
+      return (m.context_length || 0) >= 16000;
+    });
+    const rank = (id) => { const i = FAMILY_RANK.findIndex((f) => id.startsWith(f + '/')); return i < 0 ? FAMILY_RANK.length : i; };
+    list.sort((a, b) => rank(a.id) - rank(b.id) || (b.context_length || 0) - (a.context_length || 0) || (b.created || 0) - (a.created || 0));
+    const ids = list.map((m) => m.id);
+    if (ids.length) freeCache = { at: Date.now(), ids };
+  } catch {}
+  return freeCache.ids;
+}
+
+const isDead = (id) => { const t = dead.get(id); if (!t) return false; if (Date.now() - t > DEAD_TTL) { dead.delete(id); return false; } return true; };
+
+export async function modelChain(preferred) {
   const fromEnv = (process.env.OPENROUTER_MODELS || process.env.OPENROUTER_MODEL || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
-  const chain = [preferred, ...fromEnv, ...DEFAULT_CHAIN].filter(Boolean);
-  return [...new Set(chain)].slice(0, 5);
+  // One live model per family (skipping ones that just failed), so a single provider's
+  // outage doesn't take out the whole chain.
+  const live = [];
+  const fams = new Set();
+  for (const id of await liveFreeModels()) {
+    const fam = id.split('/')[0];
+    if (fams.has(fam) || isDead(id)) continue;
+    fams.add(fam);
+    live.push(id);
+    if (live.length >= 4) break;
+  }
+  const chain = [preferred, ...fromEnv, ...live, ...FALLBACK_FREE].filter(Boolean);
+  return [...new Set(chain)].filter((id) => !isDead(id)).slice(0, 6);
 }
 
 async function callOne(model, messages, opts) {
@@ -46,13 +91,19 @@ export async function think(messages, opts = {}) {
   if (typeof messages === 'string') messages = [{ role: 'user', content: messages }];
   const tried = [];
   const deadline = Date.now() + (opts.budgetMs || 50000);
-  for (const model of modelChain(opts.model)) {
+  const chain = await modelChain(opts.model);
+  for (let i = 0; i < chain.length; i++) {
+    const model = chain[i];
     const left = deadline - Date.now();
     if (left < 3000) { tried.push(`${model}: skipped, out of time`); break; }
-    const r = await callOne(model, messages, { ...opts, timeoutMs: Math.min(opts.timeoutMs || 20000, left) });
+    // Give each model a fair share of the time left, so one slow model can't use it all.
+    const share = Math.max(8000, Math.floor(left / Math.min(3, chain.length - i)));
+    const r = await callOne(model, messages, { ...opts, timeoutMs: Math.min(opts.timeoutMs || 20000, share, left) });
     tried.push(r.ok ? model : r.error);
     if (r.ok) return { ...r, tried };
-    if (r.status === 401 || r.status === 402) return { ok: false, code: 'key_problem', error: r.error, tried };
+    if (r.status === 401) return { ok: false, code: 'key_problem', error: r.error, tried };
+    if (r.status === 404 || (r.status === 400 && /not a valid model|no endpoints/i.test(r.error || ''))) dead.set(model, Date.now());
+    if (r.status === 402 && !String(model).endsWith(':free')) dead.set(model, Date.now());
   }
   return { ok: false, code: 'all_failed', error: 'Every model in the chain failed.', tried };
 }

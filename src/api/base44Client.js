@@ -142,7 +142,7 @@ async function webContext(question) {
       body: JSON.stringify({ action: 'web-context', query: question }),
     });
     const d = await r.json();
-    if (d?.success && d.context) return `LIVE WEB RESULTS (fetched just now, ${d.now} Lagos time). Use these for anything current and cite them like [1]:\n${d.context}`;
+    if (d?.success && d.context) return `LIVE WEB RESULTS (fetched just now, ${d.now} Nigeria time, WAT). Use these for anything current and cite them like [1]:\n${d.context}`;
   } catch {}
   return '';
 }

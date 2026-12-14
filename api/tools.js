@@ -118,7 +118,7 @@ async function handleResearch(payload, res) {
   const { sources, wantsNews } = await gatherSources(query, payload.mode);
   const context = sourcesText(sources);
   const response = await llm([
-    { role: 'system', content: `You are ATLAS's research assistant. Right now it is ${lagosNow()} in Lagos. Answer using the numbered sources below, citing them like [1], and say how recent the news is using the published dates. Prefer the newest sources. If the sources don't cover the question, say so plainly, and mark anything from your own knowledge as possibly out of date. Keep it clear and conversational.\n\nSOURCES:\n` + context },
+    { role: 'system', content: `You are ATLAS's research assistant. Right now it is ${lagosNow()} Nigeria time (WAT). Answer using the numbered sources below, citing them like [1], and say how recent the news is using the published dates. Prefer the newest sources. If the sources don't cover the question, say so plainly, and mark anything from your own knowledge as possibly out of date. Keep it clear and conversational.\n\nSOURCES:\n` + context },
     { role: 'user', content: query },
   ], { budgetMs: 32000 });
   return res.status(200).json({

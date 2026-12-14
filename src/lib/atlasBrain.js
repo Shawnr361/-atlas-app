@@ -235,6 +235,8 @@ export function detectMemoryCommand(text) {
   const t = String(text || '').trim();
   let m = t.match(/^(?:atlas[, ]+)?(?:please\s+)?(?:remember|don'?t forget|note|keep in mind|save (?:this|that)(?: to memory)?)\s*(?:that|this)?[:,]?\s+(.{3,500})$/i);
   if (m && !/^(when|what|how|if|me\b)/i.test(m[1])) return { kind: 'remember', value: m[1] };
+  m = t.match(/\b(?:update|add to|save (?:it |this )?(?:in|to))\s+your memory\s*(?:to (?:say|show|note)(?: that)?|that|with|so that|to make sure(?: that)?|:)?\s*(.{3,500})$/i);
+  if (m) return { kind: 'remember', value: m[1] };
   m = t.match(/^(?:atlas[, ]+)?(?:please\s+)?forget\s+(?:that|about|what i said about)?\s*(.{2,300})$/i);
   if (m) return { kind: 'forget', value: m[1] };
   if (/\b(what do you (remember|know) about me|what have you (remembered|saved)|what'?s in your memory|show (me )?(your )?memor(y|ies)|do you remember (me|anything))\b/i.test(t)) return { kind: 'recall' };
@@ -276,6 +278,11 @@ export async function loadBrainContext(query = '', limit = 6) {
   if (typeof query === 'number') { limit = query; query = ''; }
   try {
     const parts = [];
+    try {
+      const { getUserLocation } = await import('@/lib/userLocation');
+      const loc = await getUserLocation();
+      parts.push(`Taiwo is in ${loc.name}, Nigeria (West Africa Time, UTC+1). Use this place for weather and anything local.`);
+    } catch {}
     const facts = listFacts();
     if (facts.length) parts.push('Things Taiwo asked me to remember (in Taiwo\'s own words, so "I" and "my" mean Taiwo):\n' + facts.slice(-40).map((f) => '- ' + f.fact).join('\n'));
 

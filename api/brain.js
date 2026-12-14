@@ -17,7 +17,7 @@ export default async function handler(req, res) {
     return res.json({
       ok: true,
       brain: hasKey(),
-      models: modelChain(model),
+      models: await modelChain(model),
       database: !!dbUrl(),
       github: githubReady(),
       passcode: !!process.env.ATLAS_PASSCODE,
