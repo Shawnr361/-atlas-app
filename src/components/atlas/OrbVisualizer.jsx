@@ -151,8 +151,9 @@ export default function OrbVisualizer({ vizType, simParams, responseText, onErro
     // No 3D text caption — the cinematic subtitle (ProgressiveText in PersistentOrb)
     // is the single text output path. Adding 3D text here would duplicate it.
 
-    // Ambient particle cloud (template visuals only — simulations have their own)
-    if (!isSim) {
+    // A second ambient cloud is left out: the core orb already has one, and two
+    // clouds read as two nanobot engines fighting for the same space.
+    if (false && !isSim) {
       const PARTICLE_COUNT = 300;
       const positions = new Float32Array(PARTICLE_COUNT * 3);
       for (let i = 0; i < PARTICLE_COUNT; i++) {

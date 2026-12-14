@@ -27,12 +27,12 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
   const [result, setResult] = useState(null); // { text } | { error }
 
   const { size, startResize, pinchHandlers } = useResizablePanel(
-    'atlas_panel_camera_v2',
-    { w: Math.min(448, window.innerWidth - 16), h: Math.max(300, Math.min(380, Math.round(window.innerHeight * 0.42))) },
+    'atlas_panel_camera_v3',
+    { w: Math.min(520, window.innerWidth - 16), h: Math.max(340, Math.min(520, Math.round(window.innerHeight * 0.55))) },
     { minW: 260, minH: 260 }
   );
 
-  const { pos, dragHandlers, isDragging } = useSmoothDrag({ storageKey: 'atlas_pos_camera',  initialX: Math.max(8, (window.innerWidth - Math.min(448, window.innerWidth - 16)) / 2), initialY: 8 });
+  const { pos, dragHandlers, isDragging } = useSmoothDrag({ storageKey: 'atlas_pos_camera',  initialX: Math.max(8, (window.innerWidth - Math.min(520, window.innerWidth - 16)) / 2), initialY: 8 });
 
   const mountedRef = useRef(true);
   const startCameraRef = useRef(null);
@@ -223,14 +223,14 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
       <div className="flex justify-center py-1">
         <GripVertical className="w-3.5 h-3.5 text-cyan-400/30" />
       </div>
-      <div className="ghost-panel rounded-2xl overflow-hidden border border-cyan-500/20 flex flex-col" style={{ height: size.h - 12 }}>
+      <div className="ghost-panel rounded-2xl overflow-hidden border-2 border-cyan-400/50 flex flex-col" style={{ height: size.h - 12, boxShadow: '0 0 24px rgba(34,211,238,0.25)', background: 'rgba(2,6,23,0.55)' }}>
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-cyan-500/10 shrink-0">
           <div className="flex items-center gap-2">
             <Camera className="w-3.5 h-3.5 text-cyan-400" />
             <div className={`w-2 h-2 rounded-full ${streaming ? 'bg-cyan-400 animate-pulse' : 'bg-amber-400'}`} />
-            <span className="text-[9px] font-mono text-cyan-400/70 tracking-[0.25em] uppercase">
-              {error ? 'Error' : analyzing ? 'Looking' : streaming ? 'Camera Live' : 'Starting'}
+            <span className="text-[11px] font-mono text-cyan-200 tracking-[0.25em] uppercase">
+              {error ? 'Error' : analyzing ? 'Analysing image' : streaming ? 'Camera Live' : 'Starting'}
             </span>
           </div>
           <button
@@ -299,12 +299,12 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
                 >
                   <X className="w-3 h-3" />
                 </button>
-                <p className={`text-[11px] leading-snug pr-5 ${result.error ? 'text-amber-200/90' : 'text-cyan-50/90'}`}>{result.error || result.text}</p>
+                <p className={`text-[13px] leading-snug pr-5 ${result.error ? 'text-amber-200' : 'text-cyan-50'}`}>{result.error || result.text}</p>
               </div>
             )}
 
             <div className="py-3 flex flex-col items-center gap-1.5 shrink-0">
-              <span className="text-[10px] text-cyan-100/90 text-center px-4 min-h-[14px]">
+              <span className="text-xs text-cyan-50 text-center px-4 min-h-[14px]">
                 {liveOn && liveObjects.length ? `I can see ${describeObjects(liveObjects)}` : ''}
               </span>
               <button
@@ -317,7 +317,7 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
                 {analyzing ? <Loader2 className="w-5 h-5 text-cyan-300 animate-spin" /> : <Zap className="w-5 h-5 text-white" />}
               </button>
               <span className="text-[9px] font-mono text-white/50 tracking-[0.25em] uppercase text-center px-3">
-                {analyzing ? 'Looking...' : 'Tap, or just ask me what I see'}
+                {analyzing ? 'Analysing image...' : 'Tap to describe, or ask in the box below'}
               </span>
             </div>
           </>

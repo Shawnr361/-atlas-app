@@ -2099,16 +2099,26 @@ export default function PersistentOrb() {
   const isActive = listening || speaking || processing;
 
   // === Progress indicator ===
+  // The ring only shows that work is going on; it is not a real percentage, so the
+  // middle shows what Atlas is doing and for how long instead of a number stuck at 90.
+  const [waitSecs, setWaitSecs] = useState(0);
   useEffect(() => {
-    if (!processing) { setProgress(0); return; }
-    setProgress(0);
+    if (!processing) { setProgress(0); setWaitSecs(0); return; }
+    setProgress(0); setWaitSecs(0);
     const startTime = Date.now();
     const interval = setInterval(() => {
       const elapsed = Date.now() - startTime;
       setProgress(Math.min(90, (elapsed / 18000) * 90));
-    }, 50);
+      setWaitSecs(Math.floor(elapsed / 1000));
+    }, 100);
     return () => clearInterval(interval);
   }, [processing]);
+  const lastStep = String(thinkingSteps[thinkingSteps.length - 1] || '');
+  const phaseLabel = /camera|picture|image|photo|closer look|i can see/i.test(lastStep) ? 'Analysing image'
+    : /search|research|browser|news|crawl|fetch|look(ing)? up/i.test(lastStep) ? 'Searching'
+    : /render|nanobot|simulation/i.test(lastStep) ? 'Rendering'
+    : waitSecs >= 6 ? 'Waiting for reply'
+    : 'Thinking';
 
   // === Audio level management ===
   useEffect(() => {
@@ -2480,7 +2490,7 @@ export default function PersistentOrb() {
       {/* The living AI core */}
       <motion.div
         className="fixed inset-0 z-0 pointer-events-none"
-        animate={{ opacity: vizType === 'ambient' ? 0.5 : 0.2 }}
+        animate={{ opacity: !vizType || vizType === 'ambient' ? 0.55 : 0.12 }}
         transition={{ duration: 0.5 }}
       >
         <ThreeOrb status={orbStatus} audioLevelRef={audioLevelRef} mood={orbMood} />
@@ -2518,17 +2528,18 @@ export default function PersistentOrb() {
                 />
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-2xl font-mono text-cyan-400 tabular-nums">{Math.round(progress)}%</span>
-                <span className="text-[9px] font-mono text-cyan-400/50 tracking-[0.3em] uppercase mt-1">Processing</span>
+                <span className="text-sm font-mono text-cyan-100 tracking-[0.2em] uppercase text-center px-2" style={{ textShadow: '0 0 8px rgba(0,0,0,0.9)' }}>{phaseLabel}</span>
+                <span className="text-xs font-mono text-cyan-300 tabular-nums mt-1" style={{ textShadow: '0 0 6px rgba(0,0,0,0.9)' }}>{waitSecs} s</span>
               </div>
             </div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* 3D data visualization */}
+      {/* 3D data visualization. Only one nanobot set shows at a time: the core above
+          stays in the middle when idle, and this render takes over while Atlas answers. */}
       <AnimatePresence>
-        {vizType && (
+        {vizType && vizType !== 'ambient' && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -2617,7 +2628,7 @@ export default function PersistentOrb() {
                 className="mb-2 w-full max-w-md px-6 pointer-events-none"
               >
                 <div className="glass-card rounded-2xl px-4 py-3 border border-cyan-500/15">
-                  <p className="text-sm text-slate-300/70 font-light text-center leading-relaxed">
+                  <p className="text-sm text-slate-200 text-center leading-relaxed" style={{ textShadow: '0 1px 8px rgba(0,0,0,0.9)' }}>
                     {userMessage}
                   </p>
                 </div>
@@ -2748,7 +2759,7 @@ export default function PersistentOrb() {
             }}
             placeholder={dictating && listening ? 'Listening… speak, then tap stop to edit' : (attachedFile ? 'Add a message…' : 'Ask ATLAS…')}
             disabled={processing}
-            className="flex-1 bg-transparent text-xs text-slate-200 placeholder-slate-600 outline-none font-light px-1 min-w-0"
+            className="flex-1 bg-transparent text-sm text-slate-100 placeholder-slate-400 outline-none px-1 min-w-0"
           />
         <button
           onClick={() => {

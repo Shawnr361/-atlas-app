@@ -18,7 +18,8 @@ export default function ParticleBackground() {
     resize();
     window.addEventListener('resize', resize);
 
-    const count = window.innerWidth < 768 ? 50 : 100;
+    // Kept sparse and faint so they sit behind the content instead of competing with it.
+    const count = window.innerWidth < 768 ? 22 : 45;
     for (let i = 0; i < count; i++) {
       const z = Math.random();
       particles.push({
@@ -27,7 +28,7 @@ export default function ParticleBackground() {
         vx: (Math.random() - 0.5) * 0.4,
         vy: (Math.random() - 0.5) * 0.4,
         size: z * 2.5 + 0.5,
-        opacity: z * 0.6 + 0.15,
+        opacity: z * 0.35 + 0.08,
         z,
       });
     }
@@ -87,11 +88,11 @@ export default function ParticleBackground() {
           const ddx = p.x - p2.x;
           const ddy = p.y - p2.y;
           const d = Math.sqrt(ddx * ddx + ddy * ddy);
-          if (d < 130) {
+          if (d < 110) {
             ctx.beginPath();
             ctx.moveTo(p.x, p.y);
             ctx.lineTo(p2.x, p2.y);
-            ctx.strokeStyle = `hsla(${hue}, 90%, 55%, ${0.12 * (1 - d / 130) * Math.min(p.z, p2.z) + 0.04})`;
+            ctx.strokeStyle = `hsla(${hue}, 90%, 55%, ${0.07 * (1 - d / 110) * Math.min(p.z, p2.z) + 0.02})`;
             ctx.lineWidth = 0.5;
             ctx.stroke();
           }

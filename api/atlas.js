@@ -6,7 +6,7 @@ const REPO_HINTS = `This is a Vite + React app. Common relevant files:
 src/lib/atlasBrain.js (LLM call + system prompt), src/lib/toolEngine.js (tool routing),
 src/lib/hackingTools.js (recon tools), src/lib/conscienceEngine.js (approval rules),
 src/lib/applyApproved.js (apply pipeline), src/components/atlas/PersistentOrb.jsx (main chat UI),
-src/components/atlas/SettingsPanel.jsx (settings UI).`;
+src/components/atlas/SettingsPanel.jsx (settings UI), src/components/atlas/NavBar.jsx (side menu and the phone tab bar at the bottom of the screen).`;
 
 
 // Applies small find/replace edits to a file. Each "find" must match exactly one

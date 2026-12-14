@@ -122,7 +122,7 @@ export default function SettingsPanel({ onClose, onConfirm }) {
         <X className="w-5 h-5" />
       </button>
 
-      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 }} className="fixed inset-0 z-40 flex flex-col items-center justify-start overflow-y-auto pointer-events-auto" style={{ background: 'rgba(8,12,18,0.92)', backdropFilter: 'blur(8px)' }}>
+      <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 }} className="fixed inset-0 z-40 flex flex-col items-center justify-start overflow-y-auto pointer-events-auto" style={{ background: 'rgba(8,12,18,0.74)', backdropFilter: 'blur(3px)' }}>
         <div ref={mountRef} className="fixed inset-0 z-0" />
 
         <motion.div initial={{ opacity: 0, y: -16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 }} className="z-10 mt-14 mb-5 text-center">
