@@ -22,6 +22,7 @@ import {
   Plug,
   History,
   Settings,
+  Atom,
 } from 'lucide-react';
 
 const navItems = [
@@ -36,6 +37,7 @@ const navItems = [
   { path: '/knowledge', label: 'Graph', icon: Network },
   { path: '/evolution', label: 'Evolution', icon: GitBranch },
   { path: '/changelog', label: 'Changelog', icon: History },
+  { path: '/quantum', label: 'Quantum', icon: Atom },
   { path: '/optimization', label: 'Optimize', icon: TrendingUp },
   { path: '/performance', label: 'Perf', icon: Activity },
   { path: '/voice', label: 'Voice', icon: Mic },

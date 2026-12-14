@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, Copy, Check, Download, Image as ImageIcon, FileText, Code2, GripVertical, LayoutGrid, PlayCircle, FileDown } from 'lucide-react';
+import { X, Copy, Check, Download, Image as ImageIcon, FileText, Code2, GripVertical, LayoutGrid, PlayCircle, FileDown, Atom } from 'lucide-react';
 import ImageZoom from '@/components/atlas/ImageZoom';
 import UpdateCards from '@/components/atlas/UpdateCards';
+import QuantumResult from '@/components/atlas/QuantumResult';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { useSmoothDrag } from '@/hooks/useSmoothDrag';
 
@@ -82,9 +83,10 @@ export default function ContentScreen({ content, onClose }) {
                 {content.type === 'code' && <Code2 className="w-3.5 h-3.5 text-cyan-400" />}
                 {content.type === 'text' && <FileText className="w-3.5 h-3.5 text-cyan-400" />}
                 {content.type === 'cards' && <LayoutGrid className="w-3.5 h-3.5 text-cyan-400" />}
+                {content.type === 'quantum' && <Atom className="w-3.5 h-3.5 text-violet-300" />}
                 {content.type === 'video' && <PlayCircle className="w-3.5 h-3.5 text-cyan-400" />}
                 <span className="text-[9px] font-mono text-cyan-400/70 tracking-[0.25em] uppercase">
-                  {content.type === 'image' ? 'Image Output' : content.type === 'code' ? 'Code Output' : content.type === 'cards' ? 'System Updates' : content.type === 'video' ? 'Video Player' : 'Text Output'}
+                  {content.type === 'image' ? 'Image Output' : content.type === 'code' ? 'Code Output' : content.type === 'cards' ? 'System Updates' : content.type === 'video' ? 'Video Player' : content.type === 'quantum' ? 'Quantum Simulator' : 'Text Output'}
                 </span>
               </div>
               <button
@@ -166,6 +168,10 @@ export default function ContentScreen({ content, onClose }) {
 
               {content.type === 'cards' && (
                 <UpdateCards cards={content.cards} />
+              )}
+
+              {content.type === 'quantum' && (
+                <QuantumResult circuit={content.circuit} result={content.result} drawing={content.drawing} about={content.about} />
               )}
             </div>
 

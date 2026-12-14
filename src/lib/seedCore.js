@@ -33,6 +33,13 @@ const SKILLS = [
   ['code', 'Writing code', 'Operations', 'Writes code and app pieces on request.', 2],
 ];
 
+// Skills added after the first restore. Each is added once, if it isn't there yet.
+const SKILLS_V2_MARK = 'seed_skills_v2';
+const SKILLS_V2 = [
+  ['critical_thinking', 'Critical thinking', 'Research', 'Checks claims, weighs evidence, spots weak reasoning and bias, gives the strongest counter-argument and says how sure it is.', 2],
+  ['quantum_engineering', 'Quantum engineering', 'Research', 'Explains qubits, gates, circuits, algorithms (Grover, Shor, QFT), error correction and quantum hardware, and designs circuits to run on the quantum simulator.', 2],
+];
+
 // What ATLAS can really do today, for the Capabilities page.
 const CAPS_MARK_ID = 'seed_caps_v1';
 const CAPABILITIES = [
@@ -52,6 +59,10 @@ const CAPABILITIES = [
   ['self_improve', 'Self-improvement', 'Composite', 'Reads its own code, proposes changes in the Evolution Center, and after your approval saves them to GitHub and puts them live.', 'GitHub + Vercel'],
   ['nanobots', 'Nanobot renders', 'Module', 'Shows 3D nanobot animations that change with each reply.', 'Three.js'],
 ];
+const CAPS_V2_MARK = 'seed_caps_v2';
+const CAPABILITIES_V2 = [
+  ['quantum_sim', 'Quantum processing engine (simulator)', 'Module', 'Builds and runs quantum circuits up to 12 qubits on a built-in state-vector simulator and shows the circuit and result chances. A simulator on a normal computer, not real quantum hardware.', 'Built into ATLAS'],
+];
 
 async function seedCapabilities() {
   try {
@@ -68,8 +79,30 @@ async function seedCapabilities() {
   } catch {}
 }
 
+async function seedV2() {
+  try {
+    if (!(await base44.entities.AtlasMeta.get(SKILLS_V2_MARK))) {
+      for (const [key, name, domain, description, level] of SKILLS_V2) {
+        const id = `skill_builtin_${key}`;
+        if (await base44.entities.Skill.get(id)) continue;
+        await base44.entities.Skill.create({ id, name, domain, description, level, status: 'Active', evolution_stage: 'Novice', success_rate: 0, usage_count: 0, built_in: true });
+      }
+      await base44.entities.AtlasMeta.create({ id: SKILLS_V2_MARK, seeded_at: new Date().toISOString() });
+    }
+    if (!(await base44.entities.AtlasMeta.get(CAPS_V2_MARK))) {
+      for (const [key, name, type, description, source] of CAPABILITIES_V2) {
+        const id = `cap_builtin_${key}`;
+        if (await base44.entities.CapabilityRecord.get(id)) continue;
+        await base44.entities.CapabilityRecord.create({ id, name, type, description, source, version: '1.0.0', status: 'Active', success_rate: 0, usage_count: 0, composable: true, built_in: true });
+      }
+      await base44.entities.AtlasMeta.create({ id: CAPS_V2_MARK, seeded_at: new Date().toISOString() });
+    }
+  } catch {}
+}
+
 export async function seedCoreRecords() {
   await seedCapabilities();
+  await seedV2();
   try {
     if (await base44.entities.AtlasMeta.get(MARK_ID)) return;
     if (!(await base44.entities.Goal.get(GOAL.id))) await base44.entities.Goal.create(GOAL);

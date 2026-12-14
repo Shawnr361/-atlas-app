@@ -34,6 +34,7 @@ import PageErrorBoundary from '@/components/atlas/PageErrorBoundary';
 import ToolsPage from '@/pages/ToolsPage';
 import Connections from '@/pages/Connections';
 import Changelog from '@/pages/Changelog';
+import QuantumLab from '@/pages/QuantumLab';
 import AttentionPopup from '@/components/atlas/AttentionPopup';
 
 const queryClient = new QueryClient();
@@ -78,6 +79,7 @@ const AnimatedRoutes = () => {
         <Route path="/cognitive-memory" element={<PageTransition><MemoryExplorer /></PageTransition>} />
         <Route path="/evolution" element={<PageTransition><EvolutionCenter /></PageTransition>} />
         <Route path="/changelog" element={<PageTransition><Changelog /></PageTransition>} />
+        <Route path="/quantum" element={<PageTransition><QuantumLab /></PageTransition>} />
         <Route path="/capabilities" element={<PageTransition><CapabilityManager /></PageTransition>} />
         <Route path="/performance" element={<PageTransition><PerformanceMonitor /></PageTransition>} />
         <Route path="/knowledge" element={<PageTransition><KnowledgeGraph /></PageTransition>} />

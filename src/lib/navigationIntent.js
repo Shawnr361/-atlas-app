@@ -7,6 +7,8 @@
  */
 const PAGE_MAP = [
   { route: '/', label: 'home', keywords: ['home', 'command center', 'main page', 'dashboard', 'front page', 'landing'] },
+  { route: '/changelog', label: 'changelog', keywords: ['changelog', 'change log', 'live changes', 'changes you made', 'your own changes'] },
+  { route: '/quantum', label: 'quantum lab', keywords: ['quantum lab', 'quantum simulator page', 'quantum page'] },
   { route: '/evolution', label: 'evolution center', keywords: ['evolution', 'evolution center', 'evolve', 'evolving', 'proposal', 'my improvements', 'pending improvements', 'pending changes', 'code changes'] },
   { route: '/goals', label: 'goal engine', keywords: ['goal', 'goals', 'goal engine', 'objectives'] },
   { route: '/skills', label: 'skill library', keywords: ['skill', 'skills', 'skill library', 'abilities'] },

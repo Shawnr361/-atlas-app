@@ -57,6 +57,7 @@ import { applyApprovedChanges } from '@/lib/applyApproved';
 import { shouldGoStraightToLLM } from '@/lib/smartRouter';
 import { detectModuleArchitectIntent, invokeModuleArchitect, applyModule } from '@/lib/moduleArchitect';
 import { detectNavigationIntent } from '@/lib/navigationIntent';
+import { detectQuantumIntent, runQuantumRequest } from '@/lib/quantum/quantumEngine';
 import { checkResponseForFabrication } from '@/lib/verifyEngine';
 import {
   detectUserCorrection,
@@ -1011,6 +1012,31 @@ export default function PersistentOrb() {
       setResponse("I need camera access to do that. Approve and your camera will open immediately.");
       speak("I need camera access to do that. Approve and your camera will open immediately.");
       setTextInput('');
+      setOrbState('idle');
+      return;
+    }
+
+    // === QUANTUM SIMULATOR — "run a Bell state", "simulate Grover's search for 101",
+    // "build a 3 qubit circuit with...". Runs on ATLAS's built-in simulator.
+    const quantumIntent = detectQuantumIntent(text);
+    if (quantumIntent) {
+      setUserMessage(text);
+      setTextInput('');
+      setOrbState('processing');
+      setVizType('expressive');
+      setThinkingSteps(['Starting my quantum simulator...']);
+      try {
+        const out = await runQuantumRequest(text, quantumIntent, (step) => setThinkingSteps((s) => [...s, step]));
+        setDeliveredContent(out.content);
+        setThinkingSteps([]);
+        setResponse(out.say);
+        speak(out.say);
+      } catch (e) {
+        const msg = `I couldn't run that on my quantum simulator: ${e?.message || e}`;
+        setThinkingSteps([]);
+        setResponse(msg);
+        speak(msg);
+      }
       setOrbState('idle');
       return;
     }
