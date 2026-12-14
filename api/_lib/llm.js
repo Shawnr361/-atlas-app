@@ -218,6 +218,8 @@ export async function think(messages, opts = {}) {
   const chain = seeing ? await visionChain(opts.model) : await modelChain(opts.model);
   for (let i = 0; i < chain.length; i++) {
     const model = chain[i];
+    // Once OpenRouter says today's free allowance is used, skip the other free models and go straight to Google.
+    if (freeOut(model)) { tried.push(`${model}: skipped, free allowance used up`); continue; }
     const left = deadline - Date.now();
     if (left < 3000) { tried.push(`${model}: skipped, out of time`); break; }
     // Give each model a fair share of the time left, so one slow model can't use it all.
