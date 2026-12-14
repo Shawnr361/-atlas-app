@@ -157,15 +157,22 @@ export default function CodeApprovalBox({ proposal, onApprove, onDeny, applying 
                 </div>
               )}
 
-              {/* Code diff — expanded by default with internal scroll */}
+              {/* Code diff or fallback info if no code provided */}
               <div>
-                <button
-                  onClick={() => setShowDiff(!showDiff)}
-                  className="flex items-center gap-1.5 text-[10px] font-mono text-cyan-400/70 hover:text-cyan-400 tracking-wider uppercase transition-colors mb-2"
-                >
-                  {showDiff ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
-                  {showDiff ? 'Hide' : 'Show'} Code Diff
-                </button>
+                <div className="flex items-center justify-between mb-2">
+                  <button
+                    onClick={() => setShowDiff(!showDiff)}
+                    className="flex items-center gap-1.5 text-[10px] font-mono text-cyan-400/70 hover:text-cyan-400 tracking-wider uppercase transition-colors"
+                  >
+                    {showDiff ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                    {showDiff ? 'Hide' : 'Show'} Code Diff
+                  </button>
+                  {(!proposal.proposed_code || proposal.proposed_code.trim() === '') && (
+                    <span className="text-[9px] font-mono text-amber-400/80 bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                      No code payload attached to this proposal
+                    </span>
+                  )}
+                </div>
 
                 {showDiff && (
                   <motion.div
@@ -174,30 +181,42 @@ export default function CodeApprovalBox({ proposal, onApprove, onDeny, applying 
                     className="overflow-hidden"
                   >
                     <div className="rounded-lg border border-slate-700/30 overflow-hidden">
-                      {/* Tabs */}
-                      <div className="flex border-b border-slate-700/40 bg-slate-950/40 shrink-0">
-                        {['diff', 'before', 'after'].map((tab) => (
-                          <button
-                            key={tab}
-                            onClick={() => setActiveTab(tab)}
-                            className={`px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider transition-colors ${
-                              activeTab === tab
-                                ? 'text-cyan-400 border-b border-cyan-400 bg-cyan-500/5'
-                                : 'text-slate-500 hover:text-slate-400'
-                            }`}
-                          >
-                            {tab === 'diff' ? 'Diff' : tab === 'before' ? 'Before' : 'After'}
-                          </button>
-                        ))}
-                      </div>
-                      {/* Code — internal scroll */}
-                      <div className="max-h-[280px] overflow-y-auto scrollbar-thin bg-slate-950/60">
-                        {activeTab === 'diff' && renderDiff()}
-                        {activeTab === 'before' &&
-                          beforeLines.map((line, i) => renderLine(line, i + 1, 'removed'))}
-                        {activeTab === 'after' &&
-                          afterLines.map((line, i) => renderLine(line, i + 1, 'added'))}
-                      </div>
+                      {(!proposal.proposed_code || proposal.proposed_code.trim() === '') ? (
+                        <div className="p-6 text-center bg-slate-950/60">
+                          <AlertTriangle className="w-6 h-6 text-amber-400 mx-auto mb-2 opacity-80" />
+                          <p className="text-xs font-mono text-slate-300 mb-1">No Code Changes Included</p>
+                          <p className="text-[11px] text-slate-400 font-light max-w-sm mx-auto">
+                            This action or proposal did not include any source code diff or modification payload. You can still approve or deny the action description above.
+                          </p>
+                        </div>
+                      ) : (
+                        <>
+                          {/* Tabs */}
+                          <div className="flex border-b border-slate-700/40 bg-slate-950/40 shrink-0">
+                            {['diff', 'before', 'after'].map((tab) => (
+                              <button
+                                key={tab}
+                                onClick={() => setActiveTab(tab)}
+                                className={`px-3 py-1.5 text-[10px] font-mono uppercase tracking-wider transition-colors ${
+                                  activeTab === tab
+                                    ? 'text-cyan-400 border-b border-cyan-400 bg-cyan-500/5'
+                                    : 'text-slate-500 hover:text-slate-400'
+                                }`}
+                              >
+                                {tab === 'diff' ? 'Diff' : tab === 'before' ? 'Before' : 'After'}
+                              </button>
+                            ))}
+                          </div>
+                          {/* Code — internal scroll */}
+                          <div className="max-h-[280px] overflow-y-auto scrollbar-thin bg-slate-950/60">
+                            {activeTab === 'diff' && renderDiff()}
+                            {activeTab === 'before' &&
+                              beforeLines.map((line, i) => renderLine(line, i + 1, 'removed'))}
+                            {activeTab === 'after' &&
+                              afterLines.map((line, i) => renderLine(line, i + 1, 'added'))}
+                          </div>
+                        </>
+                      )}
                     </div>
                   </motion.div>
                 )}
