@@ -143,8 +143,42 @@ export const HONESTY = `HONESTY — ABSOLUTE, NEVER OVERRIDE:
 - When a fact comes from a tool or a page, say where it came from. When it is your own reasoning, don't dress it up as fact.
 - A made-up but confident answer is worse than "I don't know." Always choose the honest one.`;
 
+// Everything Atlas durably knows about its owner, read synchronously so it can
+// ride on EVERY model call — tool decisions, the intent gate, tasks, fallbacks,
+// the main reply — not just the main path. This is how Atlas stays smart about
+// Taiwo regardless of which model answers: the knowledge lives in Atlas's own
+// layer and teaches the model, instead of depending on the model to be clever.
+export function ownerContextSync() {
+  const parts = [];
+  try {
+    const facts = listFacts();
+    if (facts && facts.length) {
+      parts.push('WHAT YOU KNOW ABOUT TAIWO — things Taiwo told you to remember, in Taiwo\'s own words (so "I"/"my" mean Taiwo). Treat these as standing truths and rules, and use them:\n'
+        + facts.slice(-30).map((f) => '- ' + (f.fact || '')).join('\n'));
+    }
+  } catch {}
+  try {
+    const apps = JSON.parse(localStorage.getItem('atlas_connection_names') || '[]').map((c) => c && c.name).filter(Boolean);
+    if (apps.length) parts.push('Apps connected to you: ' + apps.join(', ') + '. Ask before anything that sends, pays or changes something.');
+  } catch {}
+  // The owner's corrections, kept as standing rules. Read straight from storage
+  // (no import, so no cycle) so the newest lessons ride every call, not just the
+  // main reply path. This is how a correction sticks whichever model answers.
+  try {
+    const lessons = JSON.parse(localStorage.getItem('atlas_lessons') || '[]');
+    const recent = (Array.isArray(lessons) ? lessons : []).filter((l) => l && l.lesson).slice(0, 6);
+    if (recent.length) {
+      parts.push('RULES FROM TAIWO\'S CORRECTIONS — apply these so you don\'t repeat past mistakes:\n'
+        + recent.map((l) => '- ' + (l.trigger ? 'When "' + String(l.trigger).slice(0, 60) + '": ' : '') + String(l.lesson).slice(0, 160)).join('\n'));
+    }
+  } catch {}
+  return parts.join('\n\n');
+}
+
 export function buildSystemPrompt(memories = []) {
   let context = SOUL + '\n\n' + HONESTY + '\n\n';
+  const owner = ownerContextSync();
+  if (owner) context += owner + '\n\n';
   if (memories && memories.length) {
     context += 'Recent context:\n';
     memories.forEach((m) => { context += '- ' + (m.title || m.description || '') + '\n'; });
