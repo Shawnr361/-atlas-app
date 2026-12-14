@@ -13,7 +13,7 @@ import { detectSimIntent } from '@/lib/simEngine';
 import { analyzeForNanotech, detectAtlasSelfSubject } from '@/lib/nanotechEngine';
 import { detectSettingsCommand, detectSettingChange, detectActionCommand } from '@/lib/settingsCommands';
 import { localSimpleResponse, localAsyncSimpleResponse, localLLMResponse, needsInternetSearch, localInternetResponse } from '@/lib/localFallback';
-import { loadBrainContext, recordMemory } from '@/lib/atlasBrain';
+import { loadBrainContext, recordMemory, detectMemoryCommand, handleMemoryCommand } from '@/lib/atlasBrain';
 
 import { detectBusinessIntent, handleBusinessQuery } from '@/lib/biEngine';
 import ErrorLogPanel from '@/components/atlas/ErrorLogPanel';
@@ -743,6 +743,19 @@ export default function PersistentOrb() {
     setOrbState('processing');
     setActive(true);
     setUserMessage(text.trim());
+
+    // === MEMORY — "remember that…", "forget that…", "what do you remember" ===
+    const memCmd = detectMemoryCommand(text);
+    if (memCmd) {
+      const memMsg = await handleMemoryCommand(memCmd).catch(() => "I couldn't reach my memory just now. Try again.");
+      setUserMessage('');
+      setResponse(memMsg);
+      setVizType('expressive');
+      speak(memMsg);
+      setTextInput('');
+      setOrbState('idle');
+      return;
+    }
 
     if (detectCreatorAccess(text)) {
       activate();
@@ -1529,7 +1542,7 @@ export default function PersistentOrb() {
     // Kick off brain context loading in the background (don't block on it)
     // Inject learned lessons so ATLAS applies past corrections
     const learnedLessons = getApplicableLessons(text);
-    const brainContextPromise = loadBrainContext()
+    const brainContextPromise = loadBrainContext(text)
       .then((ctx) => (learnedLessons ? (ctx ? ctx + '\n\n' + learnedLessons : learnedLessons) : ctx))
       .catch(() => learnedLessons);
 

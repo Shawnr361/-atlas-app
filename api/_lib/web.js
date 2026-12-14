@@ -169,3 +169,107 @@ export async function webLookup(query, { limit = 5 } = {}) {
   await Promise.all(tasks);
   return results.slice(0, limit + 2);
 }
+
+// ---------- News (free RSS, no account) ----------
+
+const NEWS_WORDS = /\b(news|latest|recent(ly)?|today|tonight|yesterday|this (week|month|year|morning)|current(ly)?|breaking|headlines?|update(s)? on|what('?s| is) happening|going on|right now|just happened|announced|20[2-3]\d)\b/i;
+export const isNewsQuery = (q) => NEWS_WORDS.test(String(q || ''));
+
+// Top-story feeds used when the question is general ("what's in the news?").
+const HEADLINE_FEEDS = [
+  { name: 'Google News Nigeria', url: 'https://news.google.com/rss?hl=en-NG&gl=NG&ceid=NG:en' },
+  { name: 'BBC News', url: 'https://feeds.bbci.co.uk/news/world/rss.xml' },
+  { name: 'Al Jazeera', url: 'https://www.aljazeera.com/xml/rss/all.xml' },
+  { name: 'Punch', url: 'https://punchng.com/feed/' },
+  { name: 'Premium Times', url: 'https://www.premiumtimesng.com/feed' },
+];
+
+function tag(block, name) {
+  const m = block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)<\\/${name}>`, 'i'));
+  if (!m) return '';
+  return decode(m[1].replace(/^\s*<!\[CDATA\[/, '').replace(/\]\]>\s*$/, '')).trim();
+}
+
+/** Parses RSS or Atom text into [{ title, url, published, source, snippet }]. */
+export function parseFeed(xml, fallbackSource = '') {
+  const items = [];
+  const blocks = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) || [];
+  for (const b of blocks) {
+    let url = tag(b, 'link');
+    if (!url) { const m = b.match(/<link[^>]*href="([^"]+)"/i); url = m ? decode(m[1]) : ''; }
+    // Bing wraps the real article address in a url= parameter.
+    try {
+      const u = new URL(url);
+      const inner = u.searchParams.get('url');
+      if (/bing\.com$/i.test(u.hostname) && inner) url = inner;
+    } catch {}
+    const published = tag(b, 'pubDate') || tag(b, 'published') || tag(b, 'updated') || tag(b, 'dc:date');
+    const source = tag(b, 'source') || tag(b, 'News:Source') || fallbackSource;
+    let title = htmlToText(tag(b, 'title'), 300);
+    if (source && title.endsWith(` - ${source}`)) title = title.slice(0, -(source.length + 3));
+    items.push({
+      title,
+      url,
+      published,
+      time: Date.parse(published) || 0,
+      source,
+      snippet: htmlToText(tag(b, 'description') || tag(b, 'summary') || '', 400),
+    });
+  }
+  return items.filter((i) => i.title);
+}
+
+async function readFeed(url, name) {
+  try {
+    const r = await safeFetch(url, { timeoutMs: 7000, maxBytes: 800_000, accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.5' });
+    return r.ok ? parseFeed(r.body, name) : [];
+  } catch { return []; }
+}
+
+const sameStory = (a, b) => a.title.toLowerCase().slice(0, 60) === b.title.toLowerCase().slice(0, 60);
+
+/**
+ * Recent news with no key: Google News and Bing News RSS searches for the
+ * topic, or the top-story feeds when no topic is given. Newest first.
+ */
+export async function newsLookup(topic, { limit = 8 } = {}) {
+  const q = encodeURIComponent(String(topic || '').slice(0, 200));
+  const feeds = q
+    ? [
+        readFeed(`https://news.google.com/rss/search?q=${q}&hl=en-NG&gl=NG&ceid=NG:en`, 'Google News'),
+        readFeed(`https://www.bing.com/news/search?q=${q}&format=rss`, 'Bing News'),
+      ]
+    : HEADLINE_FEEDS.map((f) => readFeed(f.url, f.name).then((items) => items.slice(0, 6)));
+  const all = (await Promise.all(feeds)).flat();
+  const out = [];
+  for (const item of all.sort((a, b) => b.time - a.time)) {
+    if (!out.some((o) => sameStory(o, item))) out.push(item);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+/** General web search with no key (DuckDuckGo's HTML page). Best effort. */
+export async function webSearch(query, { limit = 6 } = {}) {
+  try {
+    const r = await safeFetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(String(query).slice(0, 200))}`, { timeoutMs: 7000 });
+    if (!r.ok) return [];
+    const out = [];
+    const parts = r.body.split(/<a[^>]+class="result__a"/i).slice(1);
+    for (const part of parts) {
+      if (out.length >= limit) break;
+      const href = part.match(/href="([^"]+)"/i);
+      const title = part.match(/>([\s\S]*?)<\/a>/i);
+      const snip = part.match(/class="result__snippet"[^>]*>([\s\S]*?)<\/a>/i);
+      if (!href) continue;
+      let url = decode(href[1]);
+      try {
+        const u = new URL(url, 'https://duckduckgo.com');
+        url = u.searchParams.get('uddg') || u.toString();
+      } catch { continue; }
+      if (/duckduckgo\.com\/y\.js|ad_domain/.test(url)) continue;
+      out.push({ title: htmlToText(title ? title[1] : '', 200), url, snippet: htmlToText(snip ? snip[1] : '', 300), source: 'web' });
+    }
+    return out;
+  } catch { return []; }
+}

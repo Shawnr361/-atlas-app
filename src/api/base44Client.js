@@ -2,7 +2,7 @@
 // Data layer (entities) = private persistent store in the browser (this fixed Vitals).
 // LLM layer = the proven Bolt call, imported from atlasBrain, so the home box and
 // the voice box use the exact same working transport. No engine file is touched.
-import { chatFromPrompt } from '@/lib/atlasBrain';
+import { orRequest, buildSystemPrompt } from '@/lib/atlasBrain';
 
 const DB_KEY = 'atlas_db_v1';
 const uid = () => (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2);
@@ -115,15 +115,136 @@ function generateImage({ prompt = '', width = 768, height = 768 } = {}) {
   });
 }
 
+// --- The language-model call (Base44's Core.InvokeLLM), now on ATLAS's own backend ---
+// It honours the options the old platform had: add_context_from_internet fetches live
+// web and news results first, file_urls sends pictures to a model that can see, and
+// response_json_schema asks for JSON and hands back an object.
+function questionFromPrompt(prompt) {
+  const quoted = prompt.match(/(?:Message|Question|Query|Topic|User(?: said)?)\s*:\s*"([^"]{2,400})"/i);
+  if (quoted) return quoted[1];
+  const lines = prompt.split('\n').map((l) => l.trim()).filter(Boolean);
+  return (lines.length > 3 ? lines[lines.length - 1] : prompt).slice(0, 300);
+}
+
+async function webContext(question) {
+  try {
+    const r = await fetch('/api/tools', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'web-context', query: question }),
+    });
+    const d = await r.json();
+    if (d?.success && d.context) return `LIVE WEB RESULTS (fetched just now, ${d.now} Lagos time). Use these for anything current and cite them like [1]:\n${d.context}`;
+  } catch {}
+  return '';
+}
+
+function parseJsonReply(reply, schema) {
+  const text = String(reply || '');
+  if (!text.startsWith('⚠️')) {
+    const cleaned = text.replace(/```json/gi, '').replace(/```/g, '').trim();
+    for (const candidate of [cleaned, (cleaned.match(/\{[\s\S]*\}/) || [])[0], (cleaned.match(/\[[\s\S]*\]/) || [])[0]]) {
+      if (!candidate) continue;
+      try { return JSON.parse(candidate); } catch {}
+    }
+  }
+  // The model answered in plain words: still hand callers the shape they read from.
+  const props = Object.keys(schema?.properties || {});
+  const key = ['response', 'answer', 'text', 'summary', 'description', 'content', 'result'].find((k) => props.includes(k)) || props.find((k) => schema.properties[k]?.type === 'string');
+  return key ? { [key]: text } : text;
+}
+
+async function invokeLLM(a0) {
+  const opts = a0 && typeof a0 === 'object' ? a0 : {};
+  let prompt = extractPrompt(a0);
+  const images = (Array.isArray(opts.file_urls) ? opts.file_urls : [opts.file_urls]).filter((u) => typeof u === 'string' && u);
+  if (opts.add_context_from_internet && !images.length) {
+    const ctx = await webContext(questionFromPrompt(prompt));
+    if (ctx) prompt = ctx + '\n\n' + prompt;
+  }
+  const schema = opts.response_json_schema;
+  if (schema) {
+    prompt += '\n\nReply with ONLY one JSON object, with no code fences and no other text, that matches this JSON schema:\n' + JSON.stringify(schema).slice(0, 3000);
+  }
+  const user = images.length
+    ? [{ type: 'text', text: prompt }, ...images.slice(0, 4).map((url) => ({ type: 'image_url', image_url: { url } }))]
+    : prompt;
+  const reply = await orRequest([{ role: 'system', content: buildSystemPrompt() }, { role: 'user', content: user }]);
+  return schema ? parseJsonReply(reply, schema) : reply;
+}
+
+// Files stay on the phone: they become data: addresses. Big photos are shrunk first so
+// they fit in one request to the brain.
+async function shrinkImage(file, max = 1280) {
+  if (!file?.type?.startsWith('image/') || typeof createImageBitmap === 'undefined') return null;
+  try {
+    const bmp = await createImageBitmap(file);
+    const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+    if (scale === 1 && file.size < 1_500_000) return null;
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * scale);
+    c.height = Math.round(bmp.height * scale);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.82);
+  } catch { return null; }
+}
+
+async function uploadFile(a0) {
+  const file = a0?.file || a0;
+  const url = (await shrinkImage(file)) || (await toDataUrl(file));
+  if (!url) throw new Error('Could not read the file.');
+  return { file_url: url, url, name: file?.name || 'file', size: file?.size || 0 };
+}
+
+function dataUrlText(url) {
+  const m = String(url || '').match(/^data:([^;,]*)(;base64)?,(.*)$/s);
+  if (!m) return null;
+  try {
+    if (!m[2]) return { type: m[1], text: decodeURIComponent(m[3]) };
+    const bin = atob(m[3]);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return { type: m[1], text: new TextDecoder().decode(bytes) };
+  } catch { return null; }
+}
+
+async function extractData(a0 = {}) {
+  const url = a0.file_url;
+  const schema = a0.json_schema || { type: 'object', properties: { summary: { type: 'string' } } };
+  if (/^data:image\//.test(url || '')) {
+    const output = await invokeLLM({ prompt: 'Extract the data in this image.', file_urls: [url], response_json_schema: schema });
+    return { status: 'success', output };
+  }
+  const file = dataUrlText(url);
+  const readable = file && /^(text\/|application\/(json|xml|csv|javascript)|$)/.test(file.type) && !/\u0000/.test(file.text.slice(0, 2000));
+  if (!readable) {
+    return { status: 'error', details: "I can read text, CSV, JSON and pictures on the phone, but not this file type (like PDF or Excel) yet. Save it as CSV or text and send it again." };
+  }
+  const output = await invokeLLM({
+    prompt: `Here is the file's content (first 12,000 characters):\n\n${file.text.slice(0, 12000)}\n\nExtract the data from it.`,
+    response_json_schema: schema,
+  });
+  return { status: 'success', output };
+}
+
+// Spoken replies use the phone's own voice, so there is no audio file to make.
+const NOT_SET_UP = {
+  SendEmail: "Sending email isn't connected on ATLAS's own backend yet.",
+  TranscribeAudio: "Turning audio files into text isn't connected yet. Live voice in the chat still works.",
+  GenerateSpeech: "ATLAS speaks with the phone's own voice, so there is no audio file to make.",
+};
+
 const integrations = new Proxy({}, {
   get: (_t, group) => new Proxy({}, {
     get: (_t2, fn) => async (...args) => {
       const name = String(fn);
+      if (NOT_SET_UP[name]) return { status: 'error', error: NOT_SET_UP[name], details: NOT_SET_UP[name], text: '' };
+      if (name === 'UploadFile' || name === 'UploadPrivateFile') return uploadFile(args[0]);
+      if (name === 'ExtractDataFromUploadedFile') return extractData(args[0]);
       if (/image/i.test(name) && /generat|create|make/i.test(name)) {
         return generateImage(args[0] || {});
       }
       if (name === 'InvokeLLM' || /llm|chat|invoke|reason|complete|generat|respond|answer/i.test(name)) {
-        return chatFromPrompt(extractPrompt(args[0]));
+        return invokeLLM(args[0]);
       }
       return null;
     },

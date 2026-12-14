@@ -28,13 +28,19 @@ export function detectToolNeed(text) {
     return 'crawl';
   }
 
-  // Math patterns: "what is 5+3", "calculate", "math", etc.
-  if (/\b(calculate|compute|math|what is|equals|plus|minus|times|divide|add|subtract|multiply|fibonacci|factorial)\b/i.test(text)) {
+  // Recent news and live facts go to research first, so "what is happening
+  // today" is never mistaken for a sum.
+  if (/\b(news|latest|recent(ly)?|today|tonight|yesterday|this (week|month|morning)|current(ly)?|breaking|headlines?|trending|what'?s happening|going on|right now|who won|score|exchange rate|price of|dollar to naira|weather)\b/i.test(text)) {
+    return 'research';
+  }
+
+  // Math: only when there are numbers to work with.
+  if (/\d/.test(text) && /(\d\s*[-+*/x^]\s*\d|\b(calculate|compute|math|equals|plus|minus|times|divided|divide|add|subtract|multiply|fibonacci|factorial|percent)\b)/i.test(text)) {
     return 'math';
   }
 
   // Research patterns: "research", "find out", "look up", "what do you know", "search for"
-  if (/\b(research|find out|look up|what do you know|search for|latest|recent|current|trending|news)\b/i.test(text)) {
+  if (/\b(research|find out|look up|what do you know|search for|search the web|google|browse for)\b/i.test(text)) {
     return 'research';
   }
 
@@ -98,7 +104,7 @@ async function executeResearchTool(text, onStep) {
     const data = await res.json();
     if (data?.success) {
       onStep?.(data.sources?.length ? `Read ${data.sources.length} source(s).` : 'Research complete.');
-      const list = (data.sources || []).filter((s) => s.url).map((s, i) => `[${i + 1}] ${s.title} - ${s.url}`).join('\n');
+      const list = (data.sources || []).filter((s) => s.url).map((s, i) => `[${i + 1}] ${s.title}${s.source ? ` (${s.source}${s.published ? `, ${s.published}` : ''})` : ''} - ${s.url}`).join('\n');
       return {
         response: data.response,
         content: { type: 'text', content: list ? `${data.response}\n\nSources:\n${list}` : data.response },

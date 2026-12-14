@@ -178,17 +178,122 @@ export function needsInternetSearch() { return false; }
 export async function recordMemory({ title = '', description = '', type = 'conversation' } = {}) {
   try {
     const { base44 } = await import('@/api/base44Client');
-    return await base44.entities.MemoryLog.create({ title, description, type, source: 'chat' });
+    const rec = await base44.entities.MemoryLog.create({ title, description, type, source: 'chat' });
+    pruneMemory();
+    return rec;
   } catch { return null; }
 }
 
-export async function loadBrainContext(limit = 8) {
+// The phone's storage holds about 5 MB, so very old chat notes are dropped first.
+// Facts you asked ATLAS to remember are never dropped.
+function pruneMemory(max = 1500) {
   try {
     const db = JSON.parse(localStorage.getItem('atlas_db_v1') || '{}');
-    const mem = Array.isArray(db.MemoryLog) ? db.MemoryLog : [];
-    const recent = mem.filter((m) => m && (m.title || m.description)).slice(-limit);
-    if (!recent.length) return '';
-    return 'Recent things Taiwo and I talked about:\n' + recent.map((m) => '- ' + (m.title || '') + (m.description ? ': ' + String(m.description).slice(0, 160) : '')).join('\n');
+    if (Array.isArray(db.MemoryLog) && db.MemoryLog.length > max) {
+      db.MemoryLog = db.MemoryLog.slice(-max);
+      localStorage.setItem('atlas_db_v1', JSON.stringify(db));
+    }
+  } catch {}
+}
+
+const STOP = new Set('a an the and or but if then so to of in on at for with from by is are was were be been am i me my you your it its this that these those what which who how why when where do does did can could would should will just about tell give show please atlas hey okay ok yes no not'.split(' '));
+const words = (t) => String(t || '').toLowerCase().replace(/[^a-z0-9\s']/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w));
+
+function readColl(name) {
+  try {
+    const db = JSON.parse(localStorage.getItem('atlas_db_v1') || '{}');
+    return Array.isArray(db[name]) ? db[name].filter(Boolean) : [];
+  } catch { return []; }
+}
+
+// ---- Facts the owner asks ATLAS to keep ("remember that ...") ----
+export function listFacts() { return readColl('UserFact'); }
+
+export async function rememberFact(fact) {
+  const clean = String(fact || '').trim().replace(/^(that|this)\s+/i, '').replace(/[.!]+$/, '');
+  if (!clean) return null;
+  const { base44 } = await import('@/api/base44Client');
+  const same = listFacts().find((f) => String(f.fact).toLowerCase() === clean.toLowerCase());
+  if (same) return same;
+  return base44.entities.UserFact.create({ fact: clean, source: 'told' });
+}
+
+export async function forgetFacts(about) {
+  const keys = words(about);
+  if (!keys.length) return [];
+  const { base44 } = await import('@/api/base44Client');
+  const hit = listFacts().filter((f) => {
+    const fw = new Set(words(f.fact));
+    return keys.filter((k) => fw.has(k)).length >= Math.max(1, Math.ceil(keys.length / 2));
+  });
+  for (const f of hit) await base44.entities.UserFact.delete(f.id);
+  return hit;
+}
+
+/** Spots "remember that…", "forget that…" and "what do you remember". */
+export function detectMemoryCommand(text) {
+  const t = String(text || '').trim();
+  let m = t.match(/^(?:atlas[, ]+)?(?:please\s+)?(?:remember|don'?t forget|note|keep in mind|save (?:this|that)(?: to memory)?)\s*(?:that|this)?[:,]?\s+(.{3,500})$/i);
+  if (m && !/^(when|what|how|if|me\b)/i.test(m[1])) return { kind: 'remember', value: m[1] };
+  m = t.match(/^(?:atlas[, ]+)?(?:please\s+)?forget\s+(?:that|about|what i said about)?\s*(.{2,300})$/i);
+  if (m) return { kind: 'forget', value: m[1] };
+  if (/\b(what do you (remember|know) about me|what have you (remembered|saved)|what'?s in your memory|show (me )?(your )?memor(y|ies)|do you remember (me|anything))\b/i.test(t)) return { kind: 'recall' };
+  return null;
+}
+
+// "my sister is Kehinde" read back as "your sister is Kehinde".
+const toYou = (t) => String(t).replace(/\b(I am|I'm|I was|I have|I've|my|mine|me|myself|I)\b/g, (w) => ({ 'I am': 'you are', "I'm": "you're", 'I was': 'you were', 'I have': 'you have', "I've": "you've", my: 'your', mine: 'yours', me: 'you', myself: 'yourself', I: 'you' }[w] || w));
+
+export async function handleMemoryCommand(cmd) {
+  if (cmd.kind === 'remember') {
+    const rec = await rememberFact(cmd.value);
+    return rec ? `Got it. I'll remember that ${toYou(rec.fact)}.` : "I couldn't save that. Try saying it again.";
+  }
+  if (cmd.kind === 'forget') {
+    const gone = await forgetFacts(cmd.value);
+    return gone.length
+      ? `Done. I've forgotten ${gone.length === 1 ? `that ${toYou(gone[0].fact)}` : `${gone.length} things about that`}.`
+      : "I didn't have anything saved about that.";
+  }
+  const facts = listFacts();
+  const talks = readColl('MemoryLog').length;
+  if (!facts.length) {
+    return `You haven't asked me to remember anything yet, but I have notes from ${talks} past conversation${talks === 1 ? '' : 's'} on this phone. Say "remember that…" and I'll keep it.`;
+  }
+  return `Here's what you've asked me to remember:\n${facts.map((f) => '- ' + toYou(f.fact)).join('\n')}\n\nI also have notes from ${talks} past conversation${talks === 1 ? '' : 's'} on this phone.`;
+}
+
+/**
+ * What ATLAS knows going into a reply: every fact the owner asked it to keep, the past
+ * conversations that match this message, and the last few exchanges.
+ */
+export async function loadBrainContext(query = '', limit = 6) {
+  if (typeof query === 'number') { limit = query; query = ''; }
+  try {
+    const parts = [];
+    const facts = listFacts();
+    if (facts.length) parts.push('Things Taiwo asked me to remember (in Taiwo\'s own words, so "I" and "my" mean Taiwo):\n' + facts.slice(-40).map((f) => '- ' + f.fact).join('\n'));
+
+    const mem = readColl('MemoryLog').filter((m) => m.title || m.description);
+    const recent = mem.slice(-3);
+    const keys = new Set(words(query));
+    let relevant = [];
+    if (keys.size) {
+      relevant = mem.slice(0, -3)
+        .map((m, i) => {
+          const w = words(`${m.title} ${m.description}`);
+          const hits = w.filter((x) => keys.has(x)).length;
+          return { m, score: hits ? hits / Math.sqrt(w.length + 1) + i / (mem.length * 50) : 0 };
+        })
+        .filter((x) => x.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, limit)
+        .map((x) => x.m);
+    }
+    const line = (m) => '- ' + (m.createdAt ? String(m.createdAt).slice(0, 10) + ' ' : '') + (m.title || '') + (m.description ? ': ' + String(m.description).slice(0, 220) : '');
+    if (relevant.length) parts.push('Earlier conversations that relate to this:\n' + relevant.map(line).join('\n'));
+    if (recent.length) parts.push('Our last few exchanges:\n' + recent.map(line).join('\n'));
+    return parts.join('\n\n');
   } catch { return ''; }
 }
 export function detectSettingsCommand() { return null; }

@@ -3,7 +3,7 @@ import { llm } from './_lib/llm.js';
 import { ghFetch, isConfigured, getFileContent, getReadme } from './_lib/github.js';
 import dns from 'node:dns/promises';
 import net from 'node:net';
-import { crawl, webLookup, safeFetch, htmlToText, pageTitle } from './_lib/web.js';
+import { crawl, webLookup, webSearch, newsLookup, isNewsQuery, safeFetch, htmlToText, pageTitle } from './_lib/web.js';
 
 const COMMON_PORTS = [21, 22, 23, 25, 53, 80, 110, 143, 443, 3306, 5432, 6379, 8080, 8443];
 
@@ -31,6 +31,18 @@ export default async function handler(req, res) {
         return await handleResearch(payload, res);
       case 'crawl':
         return await handleCrawl(payload, res);
+      case 'web-context': {
+        const q = String(payload.query || '').slice(0, 500);
+        if (!q) return res.status(200).json({ success: false, error: 'query is required.' });
+        const { sources, wantsNews } = await gatherSources(q, payload.mode);
+        return res.status(200).json({
+          success: true,
+          now: lagosNow(),
+          news: wantsNews,
+          context: sourcesText(sources),
+          sources: sources.map(({ title, url, source, published }) => ({ title, url, source, published })),
+        });
+      }
       case 'net-recon':
         return await handleNetRecon(payload, res);
       case 'scan-codebase':
@@ -45,36 +57,69 @@ export default async function handler(req, res) {
   }
 }
 
-// Research with real sources: free lookups (Wikipedia + DuckDuckGo instant
-// answers), reads the top pages, then answers with numbered sources.
+// Research with real sources, no account needed. News and "latest" questions
+// read Google News and Bing News RSS (or the top-story feeds), newest first;
+// other questions use Wikipedia, DuckDuckGo and a web search. It reads the top
+// pages, then answers with today's date and numbered sources.
+function lagosNow() {
+  return new Date().toLocaleString('en-GB', { timeZone: 'Africa/Lagos', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+async function readPages(items, n) {
+  return Promise.all(items.slice(0, n).map(async (h) => {
+    // Google News links are script redirects; their headline and snippet are what we have.
+    if (!h.url || /news\.google\.com/.test(h.url)) return { ...h, text: h.snippet };
+    try {
+      const r = await safeFetch(h.url, { timeoutMs: 6000, maxBytes: 900_000 });
+      const text = r.ok ? htmlToText(r.body, 2500) : '';
+      return { ...h, text: text.length > 200 ? text : h.snippet };
+    } catch { return { ...h, text: h.snippet }; }
+  }));
+}
+
+async function gatherSources(query, mode) {
+  const wantsNews = mode === 'news' || isNewsQuery(query);
+  const topic = query
+    .replace(/\b(please|can you|could you|atlas|research|find out|look up|search for|search the web for|search|tell me|give me|show me|about|what do you know about|what'?s|what is|the latest on|latest|recent|news on|news about|news|headlines|today'?s?|today|right now|currently|current|happening|going on|update on|updates on|in the)\b/gi, ' ')
+    .replace(/[?!.]+/g, ' ')
+    .replace(/\s+/g, ' ').trim()
+    .replace(/^(the|on|of|for|in)\s+/i, '');
+
+  let sources = [];
+  if (wantsNews) {
+    const news = await newsLookup(topic, { limit: 8 });
+    const read = await readPages(news.filter((n) => !/news\.google\.com/.test(n.url)), 3);
+    sources = [...read, ...news.filter((n) => !read.find((r) => r.url === n.url))].slice(0, 8);
+  }
+  if (sources.length < 3) {
+    const [hits, web] = await Promise.all([webLookup(topic || query, { limit: 3 }), webSearch(topic || query, { limit: 5 })]);
+    const merged = [...web, ...hits].filter((h, i, a) => h.url && a.findIndex((x) => x.url === h.url) === i);
+    sources = [...sources, ...(await readPages(merged, 3)), ...merged.slice(3)].slice(0, 8);
+  }
+
+  return { sources, wantsNews };
+}
+
+function sourcesText(sources) {
+  return sources.length
+    ? sources.map((s, i) => `[${i + 1}] ${s.title}${s.source ? ` | ${s.source}` : ''}${s.published ? ` | published ${s.published}` : ''} (${s.url || 'no link'})\n${(s.text || s.snippet || '').slice(0, 2500)}`).join('\n\n')
+    : 'No sources were found.';
+}
+
 async function handleResearch(payload, res) {
   const query = String(payload.query || '').slice(0, 500);
   if (!query) return res.status(200).json({ success: false, error: 'query is required.' });
-  const topic = query
-    .replace(/\b(please|can you|could you|research|find out|look up|search for|search|tell me|about|what do you know about|the latest on|latest|news on)\b/gi, ' ')
-    .replace(/\s+/g, ' ').trim() || query;
-
-  const hits = await webLookup(topic, { limit: 4 });
-  const pages = await Promise.all(hits.filter((h) => h.url).slice(0, 3).map(async (h) => {
-    try {
-      const r = await safeFetch(h.url, { timeoutMs: 7000 });
-      return { ...h, text: r.ok ? htmlToText(r.body, 3000) : h.snippet };
-    } catch { return { ...h, text: h.snippet }; }
-  }));
-  const extra = hits.filter((h) => !pages.find((p) => p.url === h.url));
-  const sources = [...pages, ...extra].slice(0, 5);
-
-  const context = sources.length
-    ? sources.map((s, i) => `[${i + 1}] ${s.title} (${s.url || 'no link'})\n${(s.text || s.snippet || '').slice(0, 3000)}`).join('\n\n')
-    : 'No sources were found.';
+  const { sources, wantsNews } = await gatherSources(query, payload.mode);
+  const context = sourcesText(sources);
   const response = await llm([
-    { role: 'system', content: "You are ATLAS's research assistant. Answer the question using the numbered sources below, citing them like [1]. If the sources don't cover it, say so plainly and give only what you are confident about, marked as from your own knowledge. Keep it clear and conversational.\n\nSOURCES:\n" + context },
+    { role: 'system', content: `You are ATLAS's research assistant. Right now it is ${lagosNow()} in Lagos. Answer using the numbered sources below, citing them like [1], and say how recent the news is using the published dates. Prefer the newest sources. If the sources don't cover the question, say so plainly, and mark anything from your own knowledge as possibly out of date. Keep it clear and conversational.\n\nSOURCES:\n` + context },
     { role: 'user', content: query },
-  ], { budgetMs: 35000 });
+  ], { budgetMs: 32000 });
   return res.status(200).json({
     success: true,
     response,
-    sources: sources.map(({ title, url }) => ({ title, url })),
+    news: wantsNews,
+    sources: sources.map(({ title, url, source, published }) => ({ title, url, source, published })),
   });
 }
 
