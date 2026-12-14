@@ -49,9 +49,23 @@ export function detectToolNeed(text) {
     return 'data';
   }
 
-  // Network recon patterns
-  if (/\b(scan|recon|dns|port|network|vulnerability|security headers|whois|ip info)\b/i.test(text)) {
-    return 'netrecon';
+  // Network recon patterns — but NEVER when the target is the app's OWN code.
+  // "scan your codebase" / "scan your code" is a codebase scan, handled
+  // downstream by detectTaskType; it must not become a network port scan.
+  const codeTarget = /\b(code\s*base|codebase|source\s*code|my\s*code|your\s*code|the\s*code|our\s*code|app.?s?\s*code|your\s*source|your\s*files?|yourself|your\s*own\s*code)\b/i.test(text);
+  if (!codeTarget) {
+    // Explicit recon words are enough on their own.
+    if (/\b(recon|dns|whois|port scan|network scan|vulnerability scan|security headers?|ip info)\b/i.test(text)) {
+      return 'netrecon';
+    }
+    // A bare "scan"/"port"/"network"/"vulnerability" only counts as recon when
+    // there's a real network target in the message.
+    if (/\b(scan|ports?|network|vulnerability|recon)\b/i.test(text)
+      && (/\b(network|ports?|dns|ip|website|web\s*site|site|host|server|domain|url|subnet|firewall|endpoint)\b/i.test(text)
+        || /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/.test(text)
+        || /\b[a-z0-9-]+\.(com|net|org|io|dev|app|co|ng|gov|edu|xyz|site|online)\b/i.test(text))) {
+      return 'netrecon';
+    }
   }
 
   return null;
