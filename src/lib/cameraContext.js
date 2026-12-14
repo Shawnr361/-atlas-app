@@ -3,7 +3,7 @@
 // by voice or text, can go to a picture-capable model together with the current frame.
 // The last capture is kept for 15 minutes, so "what's in this picture?" still works
 // after the camera screen is closed.
-import { orRequest, SOUL } from '@/lib/atlasBrain';
+import { orRequest } from '@/lib/atlasBrain';
 
 let camera = null; // { grab: () => dataUrl|null, objects: () => [{label, score}] }
 let last = null; // { dataUrl, at, answer }
@@ -25,8 +25,8 @@ export function lastImage() {
   return last && Date.now() - last.at < KEEP_MS ? last : null;
 }
 
-/** Shrinks a frame so it travels fast and fits free models: 768px, JPEG 0.72. */
-export function frameFrom(source, max = 768) {
+/** Shrinks a frame so it uploads fast on a phone connection: 640px, JPEG 0.65 (about 40 KB). */
+export function frameFrom(source, max = 640, quality = 0.65) {
   try {
     const w0 = source.videoWidth || source.naturalWidth || source.width;
     const h0 = source.videoHeight || source.naturalHeight || source.height;
@@ -36,7 +36,7 @@ export function frameFrom(source, max = 768) {
     c.width = Math.round(w0 * scale);
     c.height = Math.round(h0 * scale);
     c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.72);
+    return c.toDataURL('image/jpeg', quality);
   } catch { return null; }
 }
 
@@ -72,6 +72,7 @@ export function imageForQuestion(text) {
   return null;
 }
 
+const VISION_SOUL = `You are Atlas, Taiwo's personal AI. You speak as a warm Nigerian woman, in everyday Nigerian English, short and natural, because your words are read aloud. Call yourself Atlas or "I".`;
 const VISION_RULES = `You are looking through Taiwo's phone camera. Answer what Taiwo asks about the picture directly and briefly, in plain words, the way you would say it out loud. Name what you can actually see. If the picture is too dark or blurry to tell, say so and suggest more light or a closer shot. Never claim you cannot see a picture: the picture is attached to this message.`;
 
 /** Sends a question with a picture to a model that can see. Returns the answer text (⚠️… on failure). */
@@ -81,16 +82,18 @@ export async function askAboutImage(question, dataUrl, { seen = '', earlier = ''
     earlier ? `What I said about this picture earlier: ${earlier}` : '',
     research ? 'After naming what you see, add one short useful fact about the main thing.' : '',
   ].filter(Boolean).join('\n');
+  // A short system prompt (not Atlas's full personality) keeps the picture call quick.
   const messages = [
-    { role: 'system', content: SOUL + '\n\n' + VISION_RULES },
+    { role: 'system', content: VISION_SOUL + '\n\n' + VISION_RULES },
     { role: 'user', content: [
       { type: 'text', text: (hints ? hints + '\n\n' : '') + question },
       { type: 'image_url', image_url: { url: dataUrl } },
     ] },
   ];
+  // fast: the server goes straight to Google's quickest picture model.
   return Promise.race([
-    orRequest(messages, { max_tokens: 700 }),
-    new Promise((resolve) => setTimeout(() => resolve('⚠️ timeout: no answer about the picture after 70 seconds'), 70000)),
+    orRequest(messages, { max_tokens: research ? 350 : 250, fast: true }),
+    new Promise((resolve) => setTimeout(() => resolve('⚠️ timeout: no answer about the picture after 35 seconds'), 35000)),
   ]);
 }
 

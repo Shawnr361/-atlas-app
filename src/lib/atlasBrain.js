@@ -48,7 +48,7 @@ export async function orRequest(messages, opts = {}) {
     const r = await fetch('/api/brain', {
       method: 'POST', signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'chat', messages, model: chosen, max_tokens: opts.max_tokens }),
+      body: JSON.stringify({ action: 'chat', messages, model: chosen, max_tokens: opts.max_tokens, fast: !!opts.fast }),
     });
     clearTimeout(cap);
     const j = await r.json().catch(() => ({}));

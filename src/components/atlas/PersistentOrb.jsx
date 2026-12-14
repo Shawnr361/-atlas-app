@@ -782,6 +782,12 @@ export default function PersistentOrb() {
       if (img) {
         setThinkingSteps([img.live ? 'Looking through the camera...' : 'Looking at the last picture...']);
         if (img.live) cam.rememberImage(img.dataUrl);
+        // Say straight away what the on-device detector already sees, while the closer look runs.
+        if (img.live && img.seen) {
+          const first = `I can see ${img.seen}. Taking a closer look...`;
+          setThinkingSteps([first]);
+          cam.showOnCamera?.(first);
+        }
         let answer = await cam.askAboutImage(text.trim(), img.dataUrl, { seen: img.seen, earlier: img.earlier });
         if (!answer || String(answer).startsWith('⚠️')) {
           logError(`Camera question failed: ${String(answer || 'empty answer').replace(/^⚠️\s*/, '')}`);
