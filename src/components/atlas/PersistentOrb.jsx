@@ -2568,6 +2568,34 @@ export default function PersistentOrb() {
                 <span className="text-xs font-mono text-cyan-300 tabular-nums mt-1" style={{ textShadow: '0 0 6px rgba(0,0,0,0.9)' }}>{waitSecs} s</span>
               </div>
             </div>
+
+            {/* Thought stream — Atlas's own steps as it works, so you watch it think */}
+            {(thinkingSteps.length > 0 || atlasThought) && (
+              <div className="absolute left-1/2 -translate-x-1/2 top-[62%] w-[min(300px,80vw)] flex flex-col items-center gap-0.5 pointer-events-none">
+                {thinkingSteps.slice(-4).map((step, i, arr) => (
+                  <motion.span
+                    key={`${step}-${thinkingSteps.length - arr.length + i}`}
+                    initial={{ opacity: 0, y: 4 }}
+                    animate={{ opacity: 0.35 + (i / Math.max(arr.length - 1, 1)) * 0.6 }}
+                    transition={{ duration: 0.25 }}
+                    className="text-[11px] font-mono text-cyan-200 text-center leading-snug truncate max-w-full"
+                    style={{ textShadow: '0 0 6px rgba(0,0,0,0.95)' }}
+                  >
+                    {step}
+                  </motion.span>
+                ))}
+                {atlasThought && (
+                  <motion.span
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 0.85 }}
+                    className="text-[11px] font-mono italic text-teal-200 text-center leading-snug mt-1 px-2"
+                    style={{ textShadow: '0 0 6px rgba(0,0,0,0.95)' }}
+                  >
+                    {atlasThought}
+                  </motion.span>
+                )}
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
