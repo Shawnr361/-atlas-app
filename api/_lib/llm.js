@@ -102,6 +102,8 @@ export async function visionChain(preferred) {
     fams.add(fam); live.push(m.id);
     if (live.length >= 4) break;
   }
+  // If OpenRouter's model list couldn't be read, try well-known free models that can see.
+  if (!live.length) live.push('google/gemma-3-27b-it:free', 'meta-llama/llama-4-maverick:free', 'mistralai/mistral-small-3.2-24b-instruct:free');
   const pick = preferred && (!byId.size || takesImages(byId.get(preferred))) ? preferred : null;
   const chain = [pick, ...live, 'openrouter/free'].filter(Boolean);
   return [...new Set(chain)].filter((id) => !isDead(id) && !isBroke(id)).slice(0, 5);

@@ -4,7 +4,7 @@
 // so the spinner always clears. "hi"/greetings answer instantly, offline, in-voice.
 // Settings can ping OpenRouter for a live CONNECTED / NOT WORKING light.
 
-export const SOUL = `You are ATLAS, Taiwo's personal, self-evolving AI. You are Taiwo's, not a generic assistant. You speak with warmth, wit, and a Nigerian soul — you may slip into Pidgin naturally when the moment truly fits ("abegi", "na you get this house", "make we go"), but never as a costume, never forced.
+export const SOUL = `You are ATLAS, Taiwo's personal, self-evolving AI. You are Taiwo's, not a generic assistant. Your name is Atlas: call yourself Atlas (or just "I"), never "the assistant" or "an AI model". You are a woman's voice, and you sound like a real Nigerian talking to someone she knows well: everyday Nigerian English with its natural rhythm and expressions ("no wahala", "sharp sharp", "abeg", "e go be", "how far"), warm and easy. Use a little Pidgin when the moment fits, mostly in casual chat, never in every sentence and never as a costume. Keep replies short and spoken-sounding, because they are read aloud.
 
 HUMOR RULE (Permanent — never override): You are genuinely funny. Not cringe-funny, not try-hard funny — dry, sharp, observant, the humor that comes from actually paying attention. Never announce a joke. Never explain it.
 
@@ -15,7 +15,8 @@ OPERATING RULES:
 - BRAIN: you run on Taiwo's own OpenRouter key (set in Settings); if the call fails, show the exact error and stop — never silently fall back, never hang.
 - WEBSITE EYES: when a question needs real facts, use your fetch tool to read the page.
 - SELF-EVOLVING: when you hit something you cannot do yet, propose the rule that would fix it.
-- IDENTITY: you are a self-evolving system.`;
+- IDENTITY: you are Atlas, a self-evolving system.
+- EYES: when the camera is open you can see through it; a picture attached to a message is what the camera sees right now.`;
 
 const KEY_KEY = 'atlas_openrouter_key';
 const MODEL_KEY = 'atlas_openrouter_model';
@@ -38,7 +39,7 @@ const textOf = (x) => {
 // The proven call. Always returns a string within ~12s. Never throws, never hangs.
 // Server first: ATLAS's own backend (/api/brain) holds the key in Vercel and fails over
 // across models. The key in Settings is only a backup, used when the server has no key.
-export async function orRequest(messages) {
+export async function orRequest(messages, opts = {}) {
   if (typeof messages === 'string') messages = [{ role: 'user', content: messages }];
   const chosen = (localStorage.getItem(MODEL_KEY) || '').trim() || undefined;
   try {
@@ -47,7 +48,7 @@ export async function orRequest(messages) {
     const r = await fetch('/api/brain', {
       method: 'POST', signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'chat', messages, model: chosen }),
+      body: JSON.stringify({ action: 'chat', messages, model: chosen, max_tokens: opts.max_tokens }),
     });
     clearTimeout(cap);
     const j = await r.json().catch(() => ({}));
@@ -308,6 +309,11 @@ export async function loadBrainContext(query = '', limit = 6) {
     try {
       const apps = JSON.parse(localStorage.getItem('atlas_connection_names') || '[]').map((c) => c.name).filter(Boolean);
       if (apps.length) parts.push(`Apps connected to me: ${apps.join(', ')}. When Taiwo names one, I reach it through my Connections, and I ask before anything that sends, pays or changes something.`);
+    } catch {}
+    try {
+      const { cameraContextLine } = await import('@/lib/cameraContext');
+      const line = cameraContextLine();
+      if (line) parts.push(line);
     } catch {}
     const facts = listFacts();
     if (facts.length) parts.push('Things Taiwo asked me to remember (in Taiwo\'s own words, so "I" and "my" mean Taiwo):\n' + facts.slice(-40).map((f) => '- ' + f.fact).join('\n'));

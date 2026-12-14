@@ -23,7 +23,13 @@ export default function CapabilityManager() {
     listCapabilities().then(c => { setCaps(c); setLoading(false); }).catch(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    // Refresh when ATLAS's data changes (for example right after it fills in its built-in capabilities).
+    const onData = () => load();
+    window.addEventListener('atlas:data', onData);
+    return () => window.removeEventListener('atlas:data', onData);
+  }, []);
 
   const handleCreate = async () => {
     if (!formData.name.trim()) return;

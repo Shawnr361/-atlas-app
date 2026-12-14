@@ -6,6 +6,7 @@ import { useAtlasSettings } from '@/lib/AtlasSettingsContext';
 import { getVoiceDescription, hasNigerianVoice } from '@/lib/nigerianVoice';
 import { pingConnection } from '@/lib/atlasBrain';
 import ModelPicker from '@/components/atlas/ModelPicker';
+import VoicePicker from '@/components/atlas/VoicePicker';
 
 const SETTING_OPTIONS = [
   { key: 'voiceType', label: 'Voice', values: ['female', 'male'], displayValues: ['FEMALE', 'MALE'] },
@@ -185,6 +186,8 @@ export default function SettingsPanel({ onClose, onConfirm }) {
           ))}
         </div>
 
+        <VoicePicker voiceType={settings.voiceType} />
+
         {/* About */}
         <motion.div initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.5 }} className="z-10 mb-8 w-[88%] max-w-md rounded-2xl border border-cyan-500/15 bg-slate-900/40 px-6 py-5 text-center">
           <p className="text-[9px] font-mono text-slate-500 uppercase tracking-wider mb-3">About</p>
@@ -193,7 +196,7 @@ export default function SettingsPanel({ onClose, onConfirm }) {
           <p className="text-xs text-slate-400 font-light leading-relaxed max-w-xs mx-auto mt-2">An adaptive AI companion that learns, grows, and evolves with you — running on your own key, your own shelf.</p>
           <div className="mt-3 pt-3 border-t border-slate-700/30">
             <p className="text-[9px] font-mono text-slate-500 uppercase tracking-wider mb-1">Voice Engine</p>
-            <p className="text-[10px] font-mono text-cyan-300/80">{getVoiceDescription()}</p>
+            <p className="text-[10px] font-mono text-cyan-300/80">{getVoiceDescription(settings.voiceType)}</p>
           </div>
         </motion.div>
       </motion.div>

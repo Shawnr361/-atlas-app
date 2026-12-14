@@ -1,115 +1,119 @@
 // ============================================================
-// NIGERIAN VOICE ENGINE — Finds and uses native Nigerian
-// English voices from the browser's speechSynthesis API.
-// Falls back gracefully: en-NG → en-GB → default.
-// Tunes pitch/rate for a warm, natural, non-robotic sound.
+// NIGERIAN VOICE ENGINE — picks the phone's most natural voice for Atlas.
+// Order: the voice Tee chose in Settings → a Nigerian English (en-NG) voice
+// of the right gender → other African English → British → any English.
+// Phones don't say a voice's gender, so it is guessed from the voice's name.
 // ============================================================
 
+const CHOICE_KEY = 'atlas_voice_uri';
 let cachedVoices = [];
-let voicesLoaded = false;
-let preferredVoice = null;
+let cache = { female: null, male: null };
 
-// Load voices — browser API is async, voices may not be ready on first call
-export function initVoices() {
-  if (!('speechSynthesis' in window)) return;
+const FEMALE = /\b(female|woman|ezinne|samantha|victoria|karen|moira|tessa|serena|fiona|susan|zira|hazel|libby|sonia|maisie|aria|jenny|michelle|emma|ava|allison|kate|amy|joanna|salli|kimberly|ivy|olivia|natasha|leah|asilia|imani|luna|sara|clara|catherine|veena|heera|neerja)\b/i;
+const MALE = /\b(male|man|abeo|daniel|george|ryan|thomas|alex|fred|guy|arthur|oliver|david|mark|james|brian|eric|ralph|rishi|aaron|matthew|joey|justin|russell|william|chilemba|elimu|luke|prabhat)\b/i;
 
-  const load = () => {
-    const voices = window.speechSynthesis.getVoices();
-    if (voices.length > 0) {
-      cachedVoices = voices;
-      voicesLoaded = true;
-      preferredVoice = pickNigerianVoice(voices);
-    }
-  };
-
-  load();
-  // Chrome fires voiceschanged event
-  if (window.speechSynthesis.onvoiceschanged !== undefined) {
-    window.speechSynthesis.onvoiceschanged = load;
-  }
+export function guessGender(v) {
+  const n = `${v?.name || ''}`;
+  if (FEMALE.test(n)) return 'female';
+  if (MALE.test(n)) return 'male';
+  return 'unknown';
 }
 
-function pickNigerianVoice(voices) {
-  if (!voices || voices.length === 0) return null;
+const isNigerian = (v) => /^en[-_]NG/i.test(v.lang || '') || /nigeria/i.test(v.name || '');
+const isAfrican = (v) => /^en[-_](NG|GH|KE|ZA|TZ)/i.test(v.lang || '');
+const isEnglish = (v) => /^en/i.test(v.lang || '');
+// Natural / online voices sound far less robotic than the old offline ones.
+const quality = (v) => (/natural|neural|online|premium|enhanced/i.test(v.name || '') ? 2 : 0) + (/google/i.test(v.name || '') ? 1 : 0);
 
-  // Priority 1: Nigerian English voices (en-NG, en-NGA)
-  const nigerian = voices.find(v =>
-    v.lang === 'en-NG' || v.lang === 'en-NGA' ||
-    v.name?.toLowerCase().includes('nigeria') ||
-    v.name?.toLowerCase().includes('nigerian')
-  );
-  if (nigerian) return nigerian;
+export function initVoices() {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+  const load = () => {
+    const voices = window.speechSynthesis.getVoices();
+    if (voices.length > 0) { cachedVoices = voices; cache = { female: null, male: null }; }
+  };
+  load();
+  if (window.speechSynthesis.onvoiceschanged !== undefined) window.speechSynthesis.onvoiceschanged = load;
+}
 
-  // Priority 2: Any African English voice
-  const african = voices.find(v =>
-    v.lang?.startsWith('en') && v.lang?.length >= 5 &&
-    ['GH', 'KE', 'ZA', 'NG'].includes(v.lang.slice(3, 5))
-  );
-  if (african) return african;
-
-  // Priority 3: British English (closer to Nigerian English than American)
-  const british = voices.find(v => v.lang === 'en-GB');
-  if (british) return british;
-
-  // Priority 4: Google UK English (often higher quality)
-  const googleUK = voices.find(v =>
-    v.lang === 'en-GB' && v.name?.toLowerCase().includes('google')
-  );
-  if (googleUK) return googleUK;
-
+function pick(voices, gender = 'female') {
+  if (!voices?.length) return null;
+  const chosen = chosenVoiceId();
+  if (chosen) {
+    const v = voices.find((x) => x.voiceURI === chosen || x.name === chosen);
+    if (v) return v;
+  }
+  const other = gender === 'female' ? 'male' : 'female';
+  const best = (list) => list.slice().sort((a, b) => quality(b) - quality(a))[0] || null;
+  const tiers = [isNigerian, isAfrican, (v) => /^en[-_]GB/i.test(v.lang || ''), isEnglish];
+  for (const inTier of tiers) {
+    const tier = voices.filter(inTier);
+    const exact = best(tier.filter((v) => guessGender(v) === gender));
+    if (exact) return exact;
+    const maybe = best(tier.filter((v) => guessGender(v) !== other));
+    if (maybe) return maybe;
+  }
   return null;
 }
 
-export function getPreferredVoice() {
-  if (!preferredVoice && cachedVoices.length > 0) {
-    preferredVoice = pickNigerianVoice(cachedVoices);
-  }
-  return preferredVoice;
+export function getPreferredVoice(gender = 'female') {
+  const g = gender === 'male' ? 'male' : 'female';
+  if (!cache[g] && cachedVoices.length) cache[g] = pick(cachedVoices, g);
+  return cache[g];
 }
 
-export function getAllVoices() {
-  return cachedVoices;
+export function getAllVoices() { return cachedVoices; }
+
+/** English voices for the Settings list: Nigerian first, then female, then by name. */
+export function listVoiceChoices() {
+  if (!cachedVoices.length) initVoices();
+  return cachedVoices
+    .filter(isEnglish)
+    .map((v) => ({ id: v.voiceURI || v.name, name: v.name, lang: v.lang, gender: guessGender(v), nigerian: isNigerian(v) }))
+    .sort((a, b) => (b.nigerian - a.nigerian) || ((b.gender === 'female') - (a.gender === 'female')) || a.name.localeCompare(b.name));
 }
 
-// Apply Nigerian-optimized voice settings to an utterance
+export function chosenVoiceId() { try { return localStorage.getItem(CHOICE_KEY) || ''; } catch { return ''; } }
+export function setVoiceChoice(id) {
+  try { id ? localStorage.setItem(CHOICE_KEY, id) : localStorage.removeItem(CHOICE_KEY); } catch {}
+  cache = { female: null, male: null };
+}
+
+// Apply the voice and a natural, unhurried delivery to an utterance.
 export function applyNigerianVoice(utterance, voiceType = 'female') {
-  const voice = getPreferredVoice();
+  const voice = getPreferredVoice(voiceType);
   if (voice) {
     utterance.voice = voice;
     utterance.lang = voice.lang;
-  }
-
-  // Tune pitch and rate for a warm, natural Nigerian sound
-  // Nigerian English tends to be melodic with natural intonation
-  if (voiceType === 'male') {
-    // Warm, resonant male voice — not too deep (avoids robot effect)
-    utterance.pitch = 0.85;
-    utterance.rate = 0.95;
   } else {
-    // Warm, expressive female voice — natural pitch, not squeaky
-    utterance.pitch = 1.1;
-    utterance.rate = 1.0;
+    utterance.lang = 'en-NG';
   }
-
-  // Slight volume boost for clarity
+  if (voiceType === 'male') {
+    utterance.pitch = 0.9;
+    utterance.rate = 0.96;
+  } else {
+    // A touch slower and only slightly raised: warm, not squeaky or rushed.
+    utterance.pitch = 1.03;
+    utterance.rate = 0.96;
+  }
   utterance.volume = 1.0;
-
   return utterance;
 }
 
-// Check if a Nigerian voice is available
-export function hasNigerianVoice() {
-  return getPreferredVoice()?.lang?.startsWith('en-NG') ||
-    getPreferredVoice()?.name?.toLowerCase().includes('nigeria');
+/** Text tweaks so the phone says things the way a person would. */
+export function speakable(text) {
+  // Same length as the text on screen, so the word highlighting stays in step.
+  return String(text || '').replace(/\bATLAS\b/g, 'Atlas');
 }
 
-// Get a user-friendly description of the current voice
-export function getVoiceDescription() {
-  const voice = getPreferredVoice();
+export function hasNigerianVoice(voiceType = 'female') {
+  const v = getPreferredVoice(voiceType);
+  return !!v && isNigerian(v);
+}
+
+export function getVoiceDescription(voiceType = 'female') {
+  const voice = getPreferredVoice(voiceType);
   if (!voice) return 'Default system voice';
-  if (voice.lang?.startsWith('en-NG') || voice.name?.toLowerCase().includes('nigeria')) {
-    return `Nigerian English — ${voice.name}`;
-  }
-  if (voice.lang === 'en-GB') return `British English — ${voice.name}`;
+  if (isNigerian(voice)) return `Nigerian English — ${voice.name}`;
+  if (/^en[-_]GB/i.test(voice.lang || '')) return `British English — ${voice.name}`;
   return `${voice.lang} — ${voice.name}`;
 }

@@ -73,7 +73,7 @@ import { initSensoryEngine, setAudioLevel as setSensoryAudioLevel, readSensation
 import { startResearcher } from '@/lib/researcherEngine';
 import { evaluateResponse as conscienceCheck } from '@/lib/conscienceEngine';
 import { detectVerificationNeed, getVerifiedResponse } from '@/lib/verifyEngine';
-import { initVoices, applyNigerianVoice, getVoiceDescription } from '@/lib/nigerianVoice';
+import { initVoices, applyNigerianVoice, getVoiceDescription, speakable } from '@/lib/nigerianVoice';
 import { detectSkillIntent, learnSkill, generateSkill, implementSkill, executeSkill, listSkills } from '@/lib/skillEngine';
 
 const DEV_MODE = new URLSearchParams(window.location.search).get('debug') === 'viz';
@@ -231,14 +231,14 @@ export default function PersistentOrb() {
       setTimeout(() => setThinkingSteps([]), 1200);
       return;
     }
-    const cleanText = text.replace(/[*_#`]/g, '');
+    const cleanText = speakable(text.replace(/[*_#`]/g, ''));
     const wordCount = cleanText.split(/\s+/).length;
     // Pause voice recognition while ATLAS speaks — prevents echo
     pauseForSpeaking();
     const s = settingsRef.current;
     const rate = s.voiceType === 'male'
       ? (s.responseSpeed === 'fast' ? 1.1 : s.responseSpeed === 'slow' ? 0.75 : 0.9)
-      : (s.responseSpeed === 'fast' ? 1.25 : s.responseSpeed === 'slow' ? 0.8 : 1.0);
+      : (s.responseSpeed === 'fast' ? 1.15 : s.responseSpeed === 'slow' ? 0.8 : 0.96);
     const estDuration = Math.max(2000, wordCount * (320 / (rate || 1)));
     // 3D nanobot renders stay visible throughout the response and persist
     // well after speech ends — the animation is part of the delivery.
@@ -725,6 +725,37 @@ export default function PersistentOrb() {
     setOrbState('processing');
     setActive(true);
     setUserMessage(text.trim());
+
+    // === EYES — with the camera open, questions about what's there go to a model that
+    // can see, with the current frame and the live detector's labels. With it closed,
+    // "what's in this picture?" uses the last photo. ===
+    try {
+      const cam = await import('@/lib/cameraContext');
+      const img = cam.imageForQuestion(text);
+      if (img) {
+        setThinkingSteps([img.live ? 'Looking through the camera...' : 'Looking at the last picture...']);
+        if (img.live) cam.rememberImage(img.dataUrl);
+        let answer = await cam.askAboutImage(text.trim(), img.dataUrl, { seen: img.seen, earlier: img.earlier });
+        if (!answer || String(answer).startsWith('⚠️')) {
+          logError(`Camera question failed: ${String(answer || 'empty answer').replace(/^⚠️\s*/, '')}`);
+          answer = img.seen
+            ? `My detector can see ${img.seen} right now, but I couldn't get a closer look from my vision model just now. Ask me again in a moment.`
+            : plainError(String(answer || '⚠️ no answer about the picture'));
+        } else {
+          cam.noteAnswer(answer);
+          if (img.live) cam.showOnCamera?.(answer);
+          recordMemory({ title: 'What the camera saw', description: answer.substring(0, 500) }).catch(() => {});
+        }
+        setThinkingSteps([]);
+        setUserMessage('');
+        setResponse(answer);
+        setVizType('expressive');
+        speak(answer);
+        setTextInput('');
+        setOrbState('idle');
+        return;
+      }
+    } catch {}
 
     // === LOCATION — "I'm in Kaduna", "use my location", "weather from Kaduna" ===
     try {

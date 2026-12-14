@@ -1,9 +1,9 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { X, Loader2, Zap, AlertCircle, Camera, GripVertical, ScanEye, RotateCcw } from 'lucide-react';
+import { X, Loader2, Zap, AlertCircle, Camera, GripVertical, ScanEye } from 'lucide-react';
 import { loadDetector, detectFrame, describeObjects, detectorError } from '@/lib/liveDetector';
 import { logError, plainError } from '@/lib/errorLog';
-import { base44 } from '@/api/base44Client';
+import { registerCamera, frameFrom, rememberImage, noteAnswer, askAboutImage } from '@/lib/cameraContext';
 import { askPermission } from '@/lib/attention';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { useSmoothDrag } from '@/hooks/useSmoothDrag';
@@ -14,7 +14,6 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
   const cancelledRef = useRef(false);
   const [streaming, setStreaming] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
-  const [capturedImage, setCapturedImage] = useState(null);
   const [error, setError] = useState('');
   // Live object detection (in the browser, nothing uploaded)
   const overlayRef = useRef(null);
@@ -90,7 +89,7 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
   }, []);
 
   useEffect(() => {
-    if (!streaming || !liveOn || capturedImage) {
+    if (!streaming || !liveOn) {
       const c = overlayRef.current;
       if (c) c.getContext('2d')?.clearRect(0, 0, c.width, c.height);
       return;
@@ -134,7 +133,7 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
     const loop = async () => {
       if (stop) return;
       try {
-        const objects = await detectFrame(model, videoRef.current, 0.5);
+        const objects = await detectFrame(model, videoRef.current, 0.4);
         if (stop) return;
         liveObjectsRef.current = objects;
         setLiveObjects(objects);
@@ -158,93 +157,43 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
       });
 
     return () => { stop = true; if (timer) clearTimeout(timer); };
-  }, [streaming, liveOn, capturedImage, detectorTry]);
+  }, [streaming, liveOn, detectorTry]);
 
-  const retake = useCallback(() => {
-    setCapturedImage(null);
-    setResult(null);
-    setError('');
-    setAnalyzing(false);
-    setStreaming(false);
-    startCameraRef.current?.();
-  }, []);
+  // Let the rest of ATLAS see through this camera while it is open: any question Tee
+  // asks (voice or text) goes to a picture-capable model with the current frame.
+  useEffect(() => registerCamera({
+    grab: () => (videoRef.current && streamRef.current ? frameFrom(videoRef.current) : null),
+    objects: () => liveObjectsRef.current || [],
+    show: (text) => { if (mountedRef.current) setResult({ text }); },
+  }), []);
 
-  const captureAndAnalyze = useCallback(async () => {
-    if (!streaming || analyzing) return;
+  const clearResult = useCallback(() => setResult(null), []);
+
+  // "What's this?": looks at the live frame without freezing the camera.
+  const lookNow = useCallback(async () => {
+    if (!streaming || analyzing || !videoRef.current) return;
+    const frame = frameFrom(videoRef.current);
+    if (!frame) return;
     setAnalyzing(true);
     setResult(null);
-
+    rememberImage(frame);
     try {
-      const video = videoRef.current;
-      const maxDim = 1280;
-      let w = video.videoWidth || 720;
-      let h = video.videoHeight || 960;
-      if (w > maxDim || h > maxDim) {
-        const scale = maxDim / Math.max(w, h);
-        w = Math.round(w * scale);
-        h = Math.round(h * scale);
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      const ctx = canvas.getContext('2d');
-      ctx.drawImage(video, 0, 0, w, h);
-
-      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-      setCapturedImage(dataUrl);
-
-      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
-      const file = new File([blob], 'atlas_camera_capture.jpg', { type: 'image/jpeg' });
-
-      if (streamRef.current) {
-        streamRef.current.getTracks().forEach((t) => t.stop());
-        streamRef.current = null;
-      }
-
-      if (cancelledRef.current) return;
-
-      setThinkingSteps(['Uploading image...']);
-      const uploadRes = await base44.integrations.Core.UploadFile({ file });
-      if (cancelledRef.current) return;
-      const fileUrl = uploadRes.file_url;
-
-      setThinkingSteps(['Identifying objects and researching...']);
+      setThinkingSteps(['Looking through the camera...']);
       const seen = describeObjects(liveObjectsRef.current || []);
-      const ask = base44.integrations.Core.InvokeLLM({
-        prompt:
-          (seen ? `ATLAS's live detector on the phone currently sees: ${seen}. ` : '') +
-          'You are ATLAS, an AI assistant with a camera. Analyze this image and: ' +
-          '1) Identify ALL significant objects visible. ' +
-          '2) For each object, provide a brief but informative research insight — something educational, interesting, or useful. ' +
-          'Respond naturally and conversationally, as if speaking directly to the user. ' +
-          'Start with what you see overall, then go through each key object with its research insight. ' +
-          'Be concise but informative.',
-        file_urls: [fileUrl],
-        add_context_from_internet: true,
-      });
-      // Never wait forever: after 75 seconds, say so instead of spinning.
-      const llmRes = await Promise.race([
-        ask,
-        new Promise((_, reject) => setTimeout(() => reject(new Error('timeout: no answer about the picture after 75 seconds')), 75000)),
-      ]);
+      const answer = await askAboutImage('What am I pointing the camera at? Name the main things you can see.', frame, { seen, research: true });
       if (cancelledRef.current) return;
-
-      const analysis =
-        typeof llmRes === 'string'
-          ? llmRes
-          : llmRes?.response || llmRes?.text || llmRes?.output || JSON.stringify(llmRes);
-
-      if (!analysis || String(analysis).startsWith('⚠️')) throw new Error(String(analysis || 'empty answer'));
-      setThinkingSteps(['Analysis complete.']);
-      setResult({ text: analysis });
-      onResult(analysis);
+      if (!answer || String(answer).startsWith('⚠️')) throw new Error(String(answer || 'empty answer'));
+      noteAnswer(answer);
+      setThinkingSteps([]);
+      setResult({ text: answer });
+      onResult(answer);
     } catch (e) {
       if (!cancelledRef.current) {
-        const raw = String(e?.message || e || 'unknown error');
+        const raw = String(e?.message || e || 'unknown error').replace(/^⚠️\s*/, '');
         const short = /timeout/i.test(raw)
-          ? "I couldn't get an answer about the picture in time. Tap Retake to try again."
-          : plainError(raw.startsWith('⚠️') ? raw : `⚠️ ${raw}`).replace(/^⚠️\s*/, '');
-        logError(`Camera analysis failed: ${raw}`);
+          ? "I couldn't get an answer about the picture in time. Tap the button to try again."
+          : plainError(`⚠️ ${raw}`).replace(/^⚠️\s*/, '');
+        logError(`Camera look failed: ${raw}`);
         setResult({ error: short });
         setThinkingSteps([]);
       }
@@ -281,7 +230,7 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
             <Camera className="w-3.5 h-3.5 text-cyan-400" />
             <div className={`w-2 h-2 rounded-full ${streaming ? 'bg-cyan-400 animate-pulse' : 'bg-amber-400'}`} />
             <span className="text-[9px] font-mono text-cyan-400/70 tracking-[0.25em] uppercase">
-              {error ? 'Error' : analyzing ? 'Analyzing' : capturedImage ? 'Captured' : streaming ? 'Camera Live' : 'Starting'}
+              {error ? 'Error' : analyzing ? 'Looking' : streaming ? 'Camera Live' : 'Starting'}
             </span>
           </div>
           <button
@@ -307,11 +256,9 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
           </div>
         ) : (
           <>
-            {/* Live feed or captured image */}
+            {/* Live feed */}
             <div className="flex-1 flex items-center justify-center overflow-hidden bg-black min-h-0">
-              {capturedImage ? (
-                <img src={capturedImage} alt="Captured frame" className="max-w-full max-h-full object-contain" />
-              ) : (
+              {(
                 <div className="relative w-full h-full">
                   <video ref={videoRef} autoPlay playsInline muted className="w-full h-full object-cover" />
                   <canvas ref={overlayRef} className="absolute inset-0 w-full h-full pointer-events-none" />
@@ -342,46 +289,36 @@ export default function CameraScreen({ onResult, onClose, setThinkingSteps }) {
               )}
             </div>
 
-            {/* Capture button or analyzing state */}
-            <div className="py-3 flex flex-col items-center gap-2 shrink-0">
-              {analyzing ? (
-                <div className="flex flex-col items-center gap-2">
-                  <Loader2 className="w-6 h-6 text-cyan-400 animate-spin" />
-                  <span className="text-[9px] font-mono text-cyan-400/70 tracking-[0.3em] uppercase">
-                    Identifying & researching...
-                  </span>
-                </div>
-              ) : capturedImage ? (
-                <div className="w-full px-4 flex flex-col items-center gap-2">
-                  {result?.error && <p className="text-[11px] text-amber-200/90 text-center">{result.error}</p>}
-                  {result?.text && <p className="text-[11px] text-cyan-100/90 text-center line-clamp-3">{result.text}</p>}
-                  <button
-                    onClick={retake}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    className="px-4 py-1.5 rounded-full bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-[10px] font-mono tracking-wider uppercase flex items-center gap-1.5"
-                  >
-                    <RotateCcw className="w-3 h-3" /> Retake
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <button
-                    onClick={captureAndAnalyze}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    disabled={!streaming}
-                    className="w-12 h-12 rounded-full border-4 border-white/30 bg-cyan-500/20 backdrop-blur-md flex items-center justify-center hover:bg-cyan-500/40 transition-all disabled:opacity-30 disabled:cursor-not-allowed"
-                    aria-label="Capture and analyze"
-                  >
-                    <Zap className="w-5 h-5 text-white" />
-                  </button>
-                  <span className="text-[10px] text-cyan-100/90 text-center px-4 min-h-[14px]">
-                    {liveOn && liveObjects.length ? `I can see ${describeObjects(liveObjects)}` : ''}
-                  </span>
-                  <span className="text-[9px] font-mono text-white/50 tracking-[0.3em] uppercase">
-                    Tap for a deeper look
-                  </span>
-                </>
-              )}
+            {/* What ATLAS sees: stays until you clear it or close the camera */}
+            {result && (
+              <div className="relative mx-3 mt-2 px-3 py-2 rounded-xl bg-slate-900/80 border border-cyan-500/20 max-h-28 overflow-y-auto shrink-0" onPointerDown={(e) => e.stopPropagation()}>
+                <button
+                  onClick={clearResult}
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center text-slate-300 bg-slate-800/80"
+                  aria-label="Clear answer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+                <p className={`text-[11px] leading-snug pr-5 ${result.error ? 'text-amber-200/90' : 'text-cyan-50/90'}`}>{result.error || result.text}</p>
+              </div>
+            )}
+
+            <div className="py-3 flex flex-col items-center gap-1.5 shrink-0">
+              <span className="text-[10px] text-cyan-100/90 text-center px-4 min-h-[14px]">
+                {liveOn && liveObjects.length ? `I can see ${describeObjects(liveObjects)}` : ''}
+              </span>
+              <button
+                onClick={lookNow}
+                onPointerDown={(e) => e.stopPropagation()}
+                disabled={!streaming || analyzing}
+                className="w-12 h-12 rounded-full border-4 border-white/30 bg-cyan-500/20 backdrop-blur-md flex items-center justify-center hover:bg-cyan-500/40 transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                aria-label="Tell me what you see"
+              >
+                {analyzing ? <Loader2 className="w-5 h-5 text-cyan-300 animate-spin" /> : <Zap className="w-5 h-5 text-white" />}
+              </button>
+              <span className="text-[9px] font-mono text-white/50 tracking-[0.25em] uppercase text-center px-3">
+                {analyzing ? 'Looking...' : 'Tap, or just ask me what I see'}
+              </span>
             </div>
           </>
         )}

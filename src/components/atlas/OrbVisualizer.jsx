@@ -26,6 +26,9 @@ export default function OrbVisualizer({ vizType, simParams, responseText, onErro
   // === Async swarm generation — LLM-driven universal pipeline ===
   useEffect(() => {
     if (!swarmSubject) {
+      // A shape that was still being worked out when the view changed must not leave
+      // the "Composing form" spinner behind.
+      setGenerating(false);
       setSwarmData(simParams?.swarm || null);
       // Debug: if simParams has a pre-built swarm, report it
       if (onSimDebug && simParams?.swarm) {
@@ -350,7 +353,7 @@ export default function OrbVisualizer({ vizType, simParams, responseText, onErro
     <>
       <div ref={mountRef} className="fixed inset-0 z-[10] pointer-events-none" />
       <AnimatePresence>
-        {generating && (
+        {generating && needsAsyncSwarm && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
