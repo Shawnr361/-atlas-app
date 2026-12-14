@@ -71,7 +71,7 @@ export async function benchGoogle(image) {
     { type: 'image_url', image_url: { url: image } },
   ] }];
   const jobs = [];
-  for (const m of ids.slice(0, 3)) for (const effort of (/^gemma/.test(m) ? [null] : ['none'])) {
+  for (const m of ids.slice(2)) for (const effort of (/^gemma/.test(m) ? [null] : [null, 'low'])) {
     jobs.push((async () => {
       const t0 = Date.now();
       try {
