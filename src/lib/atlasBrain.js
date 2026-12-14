@@ -69,6 +69,12 @@ let lastModel = '';
 // (at most once every 10 minutes), so a paid pick with no credit doesn't fail silently.
 let lastFallbackNote = 0;
 function noteFallback(j) {
+  const pickedFree = /:free$/.test(String(j.fallback_from));
+  if (pickedFree) {
+    // A free pick that's gone from OpenRouter: quietly go back to automatic free models.
+    if (j.fallback_reason === 'unavailable') import('@/lib/brainModel').then((m) => m.setBrainModel('')).catch(() => {});
+    return;
+  }
   if (Date.now() - lastFallbackNote < 10 * 60 * 1000) return;
   lastFallbackNote = Date.now();
   const picked = String(j.fallback_from).split('/').pop();

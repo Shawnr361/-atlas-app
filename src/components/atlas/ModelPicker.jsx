@@ -21,10 +21,18 @@ export default function ModelPicker({ onPick }) {
   };
   useEffect(() => { load(false); }, []);
 
+  // A saved pick that OpenRouter no longer offers goes back to automatic (free).
+  useEffect(() => {
+    if (!list || !picked) return;
+    const m = list.find((x) => x.id === picked);
+    if (!m || m.unavailable) { setBrainModel(''); setPicked(''); onPick?.('', null); }
+  }, [list, picked]);
+
   const shown = useMemo(() => {
     if (!list) return [];
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return list
+      .filter((m) => !m.unavailable)
       .filter((m) => (filter === 'free' ? m.free : filter === 'paid' ? !m.free : true))
       .filter((m) => words.every((w) => (m.id + ' ' + m.name).toLowerCase().includes(w)))
       .sort((a, b) => famRank(a.id) - famRank(b.id) || (b.created || 0) - (a.created || 0))

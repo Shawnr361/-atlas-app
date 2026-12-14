@@ -26,6 +26,10 @@ export async function loadBrainModel() {
     const rec = await base44.entities.AtlasMeta.get(REC_ID);
     if (rec && typeof rec.model === 'string') {
       if (rec.model) localStorage.setItem(MODEL_KEY, rec.model); else localStorage.removeItem(MODEL_KEY);
+    } else {
+      // Nothing picked with the new picker yet: drop whatever the old typed-in box held
+      // (often a free model OpenRouter has since retired) and use automatic free models.
+      localStorage.removeItem(MODEL_KEY);
     }
   } catch {}
 }
