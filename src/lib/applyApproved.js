@@ -54,8 +54,8 @@ export async function applyApprovedChanges(autoApproveProposed = false) {
     if (result?.success) {
       // Clear the pending proposal
       sessionStorage.removeItem('pendingCodeProposal');
-      console.log(`[APPLY] Proposal applied successfully:`, result);
-      return { success: true, ...result };
+      console.log(`[APPLY] Successfully committed changes to GitHub and applied proposal:`, result);
+      return { success: true, notification: 'Changes successfully pushed and applied to GitHub.', ...result };
     } else {
       console.error('[APPLY] Backend returned error:', result?.error);
       return { success: false, error: result?.error };
