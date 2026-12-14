@@ -31,7 +31,7 @@ const navItems = [
   { path: '/cognitive-memory', label: 'MemX', icon: Database },
   { path: '/research', label: 'Lab', icon: FlaskConical },
   { path: '/knowledge', label: 'Graph', icon: Network },
-  { path: '/evolution', label: 'Evolve', icon: GitBranch },
+  { path: '/evolution', label: 'Evolution', icon: GitBranch },
   { path: '/optimization', label: 'Optimize', icon: TrendingUp },
   { path: '/performance', label: 'Perf', icon: Activity },
   { path: '/voice', label: 'Voice', icon: Mic },

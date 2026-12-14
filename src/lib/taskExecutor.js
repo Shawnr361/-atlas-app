@@ -587,20 +587,9 @@ async function executeCodeEditTask(text, onStep) {
   const realContent = await getSourceFile(targetFile);
 
   if (!realContent) {
-    // Source file not available via Vite glob — can't generate a real diff.
-    // Return the selection data so the user still sees what ATLAS wants to do,
-    // but flag that the source wasn't available for a real diff.
-    onStep('Source file not available for real-time reading.');
-    const spokenSummary = `I've identified that this change should go in ${targetFile}, but I couldn't read the actual source file to generate a precise diff. ${selectData.expected_benefit || ''} The proposal is saved for your review — you can check the file manually.`;
+    onStep('Could not read that file.');
     return {
-      response: spokenSummary,
-      codeProposal: {
-        ...selectData,
-        limitation: selectData.description || text,
-        userInput: text,
-        source: 'code_edit',
-        real_source: false,
-      },
+      response: `I picked ${targetFile} for this change, but I couldn't read that file, so I can't write a real change for you to approve. Try describing the change a little differently.`,
     };
   }
 
@@ -621,36 +610,36 @@ async function executeCodeEditTask(text, onStep) {
   const diffData = diffRes.data;
 
   if (!diffData?.success) {
-    // Diff generation failed — fall back to selection data without real diff
-    onStep('Diff generation failed — showing proposal without real diff.');
-    const spokenSummary = `I've identified that this change should go in ${targetFile}, but I ran into an issue generating the precise diff. ${selectData.expected_benefit || ''} Review the proposal and approve or decline it.`;
+    onStep('Could not write the change.');
     return {
-      response: spokenSummary,
-      codeProposal: {
-        ...selectData,
-        limitation: selectData.description || text,
-        userInput: text,
-        source: 'code_edit',
-        real_source: false,
-      },
+      response: `I couldn't write that change to ${targetFile} this time. ${diffData?.error || ''} Nothing was changed, so there's nothing to approve. Try asking again, maybe in different words.`.replace(/\s+/g, ' ').trim(),
     };
   }
 
   onStep('Real code diff ready — awaiting your approval.');
 
   const lineCount = realContent.split('\n').length;
-  const spokenSummary = `I've read the actual source code of ${targetFile} — ${lineCount} lines — and generated a specific, real code change. ${diffData.expected_benefit || ''} Review the diff and approve or decline it whenever you're ready. Nothing changes until you approve.`;
+  const spokenSummary = `I've read ${targetFile} (${lineCount} lines) and written the change. ${diffData.summary || selectData.expected_benefit || ''} Review it and approve or decline. Nothing changes until you approve, and it's saved in the Evolution Center either way.`;
+
+  const proposal = {
+    ...selectData,
+    ...diffData,
+    existing_code: realContent,
+    limitation: diffData.summary || selectData.description || text,
+    userInput: text,
+    source: 'code_edit',
+    real_source: true,
+    file_line_count: lineCount,
+  };
+  // Keep every proposal in the Evolution Center, approved or not.
+  try {
+    const { saveCodeProposal } = await import('@/lib/cognitive/evolution');
+    proposal.evolution_id = await saveCodeProposal(proposal);
+  } catch {}
 
   return {
     response: spokenSummary,
-    codeProposal: {
-      ...diffData,
-      limitation: diffData.limitation || diffData.description || text,
-      userInput: text,
-      source: 'code_edit',
-      real_source: true,
-      file_line_count: lineCount,
-    },
+    codeProposal: proposal,
   };
 }
 

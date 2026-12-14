@@ -181,9 +181,14 @@ export default function VoiceChat() {
         </AnimatePresence>
 
         {isListening && interimText && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex justify-end">
-            <div className="max-w-[80%] rounded-2xl px-4 py-3 bg-cyan-600/10 border border-cyan-500/10 text-cyan-200/50 italic text-sm">
-              {interimText}...
+          <motion.div
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="fixed left-1/2 -translate-x-1/2 bottom-40 z-40 w-[min(92vw,560px)] pointer-events-none"
+          >
+            <div className="rounded-2xl border border-cyan-400/20 bg-slate-950/30 backdrop-blur-md px-4 py-3 text-center" style={{ boxShadow: '0 0 24px rgba(6,182,212,0.12)' }}>
+              <div className="text-[9px] font-mono tracking-[0.2em] text-cyan-400/60 mb-1">YOU</div>
+              <p className="text-sm text-slate-100/90 font-light leading-relaxed">{interimText}</p>
             </div>
           </motion.div>
         )}

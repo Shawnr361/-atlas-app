@@ -28,6 +28,7 @@ import KnowledgeGraph from '@/pages/KnowledgeGraph';
 import ResearchLab from '@/pages/ResearchLab';
 import PasscodeGate from '@/components/atlas/PasscodeGate';
 import { syncFromServer } from '@/api/base44Client';
+import { seedCoreRecords } from '@/lib/seedCore';
 import ToolsPage from '@/pages/ToolsPage';
 import AttentionPopup from '@/components/atlas/AttentionPopup';
 
@@ -77,7 +78,7 @@ const AnimatedRoutes = () => {
 function App() {
   const [unlocked, setUnlocked] = useState(false);
   if (!unlocked) {
-    return <PasscodeGate onUnlock={() => { syncFromServer().finally(() => setUnlocked(true)); }} />;
+    return <PasscodeGate onUnlock={() => { syncFromServer().then(() => seedCoreRecords()).finally(() => setUnlocked(true)); }} />;
   }
   return (
     <AuthProvider>

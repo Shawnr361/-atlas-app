@@ -8,9 +8,75 @@ src/lib/hackingTools.js (recon tools), src/lib/conscienceEngine.js (approval rul
 src/lib/applyApproved.js (apply pipeline), src/components/atlas/PersistentOrb.jsx (main chat UI),
 src/components/atlas/SettingsPanel.jsx (settings UI).`;
 
-// The AI rewrites whole files, and a free model's answer is capped, so a big file
-// would come back cut off. Refuse instead of committing broken code.
-const MAX_REWRITE_CHARS = 14000;
+
+// Applies small find/replace edits to a file. Each "find" must match exactly one
+// place (exactly, or line by line ignoring indentation). Returns {code, errors}.
+export function applyEdits(source, edits) {
+  let code = source;
+  const errors = [];
+  (Array.isArray(edits) ? edits : []).forEach((e, i) => {
+    const find = typeof e?.find === 'string' ? e.find : '';
+    const replace = typeof e?.replace === 'string' ? e.replace : '';
+    if (!find.trim()) { errors.push(`edit ${i + 1} had nothing to find`); return; }
+    const first = code.indexOf(find);
+    if (first !== -1) {
+      if (code.indexOf(find, first + 1) !== -1) { errors.push(`edit ${i + 1} matched more than one place`); return; }
+      code = code.slice(0, first) + replace + code.slice(first + find.length);
+      return;
+    }
+    // Looser match: same lines, ignoring leading/trailing spaces.
+    const lines = code.split('\n');
+    const want = find.split('\n').map((l) => l.trim()).filter((l, j, a) => !(l === '' && (j === 0 || j === a.length - 1)));
+    if (!want.length) { errors.push(`edit ${i + 1} had nothing to find`); return; }
+    const hits = [];
+    for (let k = 0; k + want.length <= lines.length; k++) {
+      let ok = true;
+      for (let m = 0; m < want.length; m++) if (lines[k + m].trim() !== want[m]) { ok = false; break; }
+      if (ok) hits.push(k);
+    }
+    if (hits.length !== 1) { errors.push(`edit ${i + 1} ${hits.length ? 'matched more than one place' : 'did not match the file'}`); return; }
+    const indent = (lines[hits[0]].match(/^\s*/) || [''])[0];
+    const replLines = replace.split('\n');
+    const baseIndent = (replLines.find((l) => l.trim()) || '').match(/^\s*/)[0];
+    const fixed = baseIndent ? replLines : replLines.map((l) => (l.trim() ? indent + l : l));
+    lines.splice(hits[0], want.length, ...fixed);
+    code = lines.join('\n');
+  });
+  return { code, errors };
+}
+
+const MAX_EDIT_FILE_CHARS = 250000;
+
+// Asks the model for small find/replace edits instead of a whole new file, so
+// big files can be changed too and nothing gets cut off.
+async function proposeEdits(targetFile, fileContents, request) {
+  if (fileContents.length > MAX_EDIT_FILE_CHARS) {
+    return { success: false, error: `${targetFile} is too big for me to change safely.` };
+  }
+  const ask = async (extra) => llmJSON(
+    [
+      {
+        role: 'system',
+        content: `You are ATLAS's self-editing engine. You get the current contents of ${targetFile} and a change request. Make the change with as few, small edits as possible. Each "find" must be text copied exactly from the file (a few whole lines, enough to be unique), and "replace" is what goes in its place. Do not rewrite the whole file. Keep the code valid. Respond ONLY as JSON: {"edits":[{"find":"...","replace":"..."}],"summary":"one or two plain sentences"}`,
+      },
+      {
+        role: 'user',
+        content: `Change request: ${request}\n\nCurrent contents of ${targetFile}:\n\`\`\`\n${fileContents}\n\`\`\`${extra || ''}`,
+      },
+    ],
+    { max_tokens: 4096 }
+  );
+  let result = await ask();
+  let applied = applyEdits(fileContents, result.edits);
+  if (applied.errors.length || applied.code === fileContents) {
+    const why = applied.errors.length ? applied.errors.join('; ') : 'the edits changed nothing';
+    result = await ask(`\n\nYour last answer could not be applied (${why}). Copy each "find" exactly from the file above and try again.`);
+    applied = applyEdits(fileContents, result.edits);
+  }
+  if (applied.errors.length) return { success: false, error: `I couldn't line my change up with the real code (${applied.errors.join('; ')}).` };
+  if (applied.code === fileContents) return { success: false, error: 'My change came out empty, so there was nothing to approve.' };
+  return { success: true, proposed_code: applied.code, summary: result.summary || '', edit_count: (result.edits || []).length };
+}
 
 function safePath(p) {
   return typeof p === 'string' && /^(src|api)\/[\w./-]+\.(js|jsx|ts|tsx|css|json)$/.test(p) && !p.includes('..');
@@ -21,6 +87,13 @@ export default async function handler(req, res) {
   if (!requireOwner(req, res)) return;
   
   const { action, ...payload } = req.body || {};
+  // Log each result (never the code or secrets) so failed approvals show in Vercel's logs.
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    if (body && body.success === false) console.warn(`[atlas] ${action}: ${String(body.error || body.state || 'failed').slice(0, 300)}`);
+    else console.log(`[atlas] ${action}: ok`);
+    return json(body);
+  };
 
   try {
     switch (action) {
@@ -46,6 +119,7 @@ export default async function handler(req, res) {
         return res.status(400).json({ success: false, error: `Unknown action: ${action}` });
     }
   } catch (e) {
+    console.error(`[atlas] ${action} failed:`, e?.message || e);
     return res.status(200).json({ success: false, error: e.message || String(e) });
   }
 }
@@ -112,7 +186,7 @@ async function handleCodeEdit(payload, res) {
     const picked = await llmJSON([
       {
         role: 'system',
-        content: `You are ATLAS's self-editing planner. Given a change request, pick ONE most likely source file path to edit. Prefer small, focused files: you rewrite the whole file, so very large files such as src/components/atlas/PersistentOrb.jsx and src/lib/taskExecutor.js cannot be changed. ${REPO_HINTS}\nRespond ONLY as JSON: {"target_file":"src/...","title":"...","description":"...","expected_benefit":"...","risk_assessment":"...","category":"Bug fix|Capability|Performance|UI"}`,
+        content: `You are ATLAS's self-editing planner. Given a change request, pick ONE most likely source file path to edit. Pick the file that really holds the code to change. ${REPO_HINTS}\nRespond ONLY as JSON: {"target_file":"src/...","title":"...","description":"...","expected_benefit":"...","risk_assessment":"...","category":"Bug fix|Capability|Performance|UI"}`,
       },
       {
         role: 'user',
@@ -127,33 +201,11 @@ async function handleCodeEdit(payload, res) {
 
   if (mode === 'diff') {
     if (!file_contents) {
-      return res.status(200).json({ success: false, error: 'file_contents is required for diff mode.' });
+      return res.status(200).json({ success: false, error: `I couldn't read ${target_file || 'that file'}, so I can't propose a real change.` });
     }
-    if (file_contents.length > MAX_REWRITE_CHARS) {
-      return res.status(200).json({
-        success: false,
-        error: `${target_file} is too big (${file_contents.split('\n').length} lines) for me to rewrite safely in one go. It needs splitting into smaller files first.`,
-      });
-    }
-    const result = await llmJSON(
-      [
-        {
-          role: 'system',
-          content: `You are ATLAS's self-editing engine. You get the FULL current contents of ${target_file} and a change request. Return the COMPLETE new file contents with the change applied. Keep every part of the file you are not changing exactly as it is. Respond ONLY as JSON: {"proposed_code":"full new file contents","summary":"one or two plain sentences"}`,
-        },
-        {
-          role: 'user',
-          content: `Change request: ${user_request}\n\nCurrent contents of ${target_file}:\n\`\`\`\n${file_contents}\n\`\`\``,
-        },
-      ],
-      { max_tokens: 4096 }
-    );
-    return res.status(200).json({
-      success: true,
-      target_file,
-      proposed_code: result.proposed_code,
-      summary: result.summary,
-    });
+    const out = await proposeEdits(target_file, file_contents, user_request);
+    if (!out.success) return res.status(200).json(out);
+    return res.status(200).json({ success: true, target_file, existing_code: file_contents, ...out });
   }
 
   return res.status(200).json({ success: false, error: `Unknown mode: ${mode}` });
@@ -168,21 +220,13 @@ async function handleCodebaseFix(payload, res) {
     try { fileContents = (await getFileContent(issue.file)).content; } catch {}
   }
 
-  const fix = await llmJSON(
-    [
-      {
-        role: 'system',
-        content: `You are ATLAS fixing a flagged codebase issue. Return the COMPLETE fixed file contents (or a minimal safe fix if the source wasn't available). Respond ONLY as JSON: {"proposed_code":"full new file contents","summary":"one or two plain sentences"}`,
-      },
-      {
-        role: 'user',
-        content: `Issue: ${JSON.stringify(issue)}\n\nCurrent file (if available):\n${fileContents || '(not available — infer a minimal safe fix from the issue description alone)'}`,
-      },
-    ],
-    { max_tokens: 4096 }
-  );
+  if (!fileContents) {
+    return res.status(200).json({ success: false, error: `I couldn't read ${issue.file || 'that file'}, so I won't guess at a fix.` });
+  }
+  const fix = await proposeEdits(issue.file, fileContents, `Fix this issue: ${issue.description || ''}. Suggested fix: ${issue.fix || ''}`);
+  if (!fix.success) return res.status(200).json(fix);
 
-  return res.status(200).json({ success: true, target_file: issue.file, existing_implementation: fileContents, ...fix });
+  return res.status(200).json({ success: true, target_file: issue.file, existing_code: fileContents, existing_implementation: fileContents, ...fix });
 }
 
 async function handleSaveCodeProposal(payload, res) {

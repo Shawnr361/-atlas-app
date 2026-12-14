@@ -34,6 +34,33 @@ export async function generateCodeProposal(context, focusArea) {
 
 
 
+// Saves a code change ATLAS proposed in chat, so it shows in the Evolution Center.
+export async function saveCodeProposal(p) {
+  try {
+    const rec = await base44.entities.EvolutionProposal.create({
+      title: p.title || `Change ${p.target_file || 'my code'}`,
+      description: p.summary || p.description || p.limitation || '',
+      category: p.category || 'Code',
+      hypothesis: p.userInput || p.limitation || '',
+      existing_implementation: p.existing_code || '',
+      proposed_implementation: p.proposed_code || '',
+      expected_benefit: p.expected_benefit || '',
+      risk_assessment: p.risk_assessment || '',
+      benchmark_before: p.target_file || '',
+      status: 'Proposed',
+      approval_required: true,
+      version: '1.0.0',
+      rollback_available: true,
+    });
+    return rec?.id || null;
+  } catch { return null; }
+}
+
+export async function markProposal(id, patch) {
+  if (!id) return null;
+  try { return await base44.entities.EvolutionProposal.update(id, patch); } catch { return null; }
+}
+
 export async function checkEvolutionOpportunity(input, response) {
   const state = getCognitiveState();
   const lastCheck = state.evolution.lastCheck;
@@ -132,10 +159,22 @@ export async function applyProposal(proposalId) {
     if (proposal.status !== 'Approved') {
       throw new Error('Proposal must be approved before applying');
     }
+    const targetFile = proposal.benchmark_before || '';
+    const code = proposal.proposed_implementation || '';
+    if (!targetFile || !/^(src|api)\//.test(targetFile) || code.length < 20) {
+      throw new Error("This proposal is only an idea, not finished code, so there's nothing to commit yet.");
+    }
+    const res = await base44.functions.invoke('atlasGenesisWrite', {
+      proposal_id: proposalId,
+      target_file: targetFile,
+      proposed_code: code,
+    });
+    if (!res.data?.success) throw new Error(res.data?.error || 'Saving to GitHub failed.');
     const rollbackSnapshot = JSON.stringify({
-      target_file: proposal.benchmark_before || '',
+      target_file: targetFile,
       existing_code: proposal.existing_implementation,
       applied_at: new Date().toISOString(),
+      pr_url: res.data.commit_url,
     });
     const result = await base44.entities.EvolutionProposal.update(proposalId, {
       status: 'Applied',
@@ -143,7 +182,7 @@ export async function applyProposal(proposalId) {
     });
     const state = getCognitiveState();
     updateState('evolution.appliedChanges', state.evolution.appliedChanges + 1);
-    return { success: true, proposal: result, target_file: proposal.benchmark_before, applied_code: proposal.proposed_implementation, message: `Code change applied to ${proposal.benchmark_before || 'file'}. Rollback available.` };
+    return { success: true, proposal: result, target_file: targetFile, applied_code: code, message: `Saved to GitHub. I'm testing ${targetFile} now and will put it live once it builds cleanly.` };
   } catch (e) {
     return { success: false, error: e.message };
   }

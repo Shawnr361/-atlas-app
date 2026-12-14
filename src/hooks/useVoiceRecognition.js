@@ -22,6 +22,8 @@ export function useVoiceRecognition(onFinalTranscript) {
   const finalTranscriptRef = useRef('');
   const silenceTimerRef = useRef(null);
   const [status, setStatus] = useState('idle');
+  // What has been heard so far, updated live while you speak.
+  const [interimText, setInterimText] = useState('');
   const supported = !!SR_CLASS;
   const submittedRef = useRef(false);
   const isSpeakingRef = useRef(false);
@@ -47,8 +49,10 @@ export function useVoiceRecognition(onFinalTranscript) {
     setStatus('processing');
     const transcript = finalTranscriptRef.current.trim();
     finalTranscriptRef.current = '';
+    setInterimText('');
     if (transcript) {
-      onFinalRef.current(transcript);
+      // Dictation puts the words in the text box instead of sending, so stop here.
+      if (onFinalRef.current(transcript) === 'dictated') setStatus('idle');
     } else {
       setStatus('idle');
     }
@@ -61,6 +65,7 @@ export function useVoiceRecognition(onFinalTranscript) {
     }
     clearTimeout(silenceTimerRef.current);
     finalTranscriptRef.current = '';
+    setInterimText('');
     submittedRef.current = false;
     if (!SR_CLASS) return;
     if (isSpeakingRef.current) return;
@@ -71,15 +76,21 @@ export function useVoiceRecognition(onFinalTranscript) {
     recognition.lang = 'en-US';
 
     recognition.onresult = (event) => {
-      // Take ONLY the last result — it contains the most complete transcript.
-      // On mobile with continuous:true, each result in event.results may
-      // contain the FULL accumulated transcript so far. Concatenating all
-      // results produces massive duplication like "whatwhatwhat arewhat are...".
-      // Taking just the last result eliminates this entirely.
-      const lastResult = event.results[event.results.length - 1];
-      if (lastResult) {
-        finalTranscriptRef.current = lastResult[0].transcript.trim();
+      // Phones often repeat the whole sentence in each new result, while desktop
+      // browsers send separate pieces. Join the pieces and drop the repeats, so the
+      // text reads once and nothing said earlier is lost.
+      let acc = '';
+      for (let i = 0; i < event.results.length; i++) {
+        const t = (event.results[i][0]?.transcript || '').trim();
+        if (!t) continue;
+        const lowAcc = acc.toLowerCase();
+        const lowT = t.toLowerCase();
+        if (!acc || lowT.startsWith(lowAcc)) acc = t;
+        else if (lowAcc.includes(lowT)) continue;
+        else acc = `${acc} ${t}`;
       }
+      finalTranscriptRef.current = acc;
+      setInterimText(acc);
       clearTimeout(silenceTimerRef.current);
       silenceTimerRef.current = setTimeout(stopAndSubmit, SILENCE_TIMEOUT);
     };
@@ -116,6 +127,7 @@ export function useVoiceRecognition(onFinalTranscript) {
     }
     clearTimeout(silenceTimerRef.current);
     finalTranscriptRef.current = '';
+    setInterimText('');
     submittedRef.current = true;
     setStatus('idle');
   }, [teardownRecognition]);
@@ -159,6 +171,8 @@ export function useVoiceRecognition(onFinalTranscript) {
     startListening,
     stopListening,
     toggleListening,
+    finishListening: stopAndSubmit,
+    interimText,
     status,
     supported,
     pauseForSpeaking,

@@ -7,7 +7,7 @@
  */
 const PAGE_MAP = [
   { route: '/', label: 'home', keywords: ['home', 'command center', 'main page', 'dashboard', 'front page', 'landing'] },
-  { route: '/evolution', label: 'evolution center', keywords: ['evolution', 'evolution center', 'evolve', 'evolving'] },
+  { route: '/evolution', label: 'evolution center', keywords: ['evolution', 'evolution center', 'evolve', 'evolving', 'proposal', 'my improvements', 'pending improvements', 'pending changes', 'code changes'] },
   { route: '/goals', label: 'goal engine', keywords: ['goal', 'goals', 'goal engine', 'objectives'] },
   { route: '/skills', label: 'skill library', keywords: ['skill', 'skills', 'skill library', 'abilities'] },
   { route: '/memory', label: 'memory insights', keywords: ['memory', 'memories', 'memory insights', 'what you remember'] },

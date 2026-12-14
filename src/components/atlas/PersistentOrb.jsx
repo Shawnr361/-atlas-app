@@ -139,13 +139,26 @@ export default function PersistentOrb() {
   // spoken answer; typed ones show the full reply to read, with a speaker
   // button to hear it. 'atlas_auto_read' = '1' reads every reply aloud.
   const voiceTurnRef = useRef(false);
+  // Mic in the text bar = dictation: what you say goes into the box to read and
+  // edit before you send it. Tapping the orb = call mode: it sends when you stop.
+  const dictationRef = useRef(false);
+  const dictationBaseRef = useRef('');
+  const [dictating, setDictating] = useState(false);
   const handleFinalTranscript = useCallback((transcript) => {
+    if (dictationRef.current) {
+      dictationRef.current = false;
+      setDictating(false);
+      const base = dictationBaseRef.current.trim();
+      setTextInput(base ? `${base} ${transcript}` : transcript);
+      setOrbState('idle');
+      return 'dictated';
+    }
     voiceTurnRef.current = true;
     setOrbState('processing');
     handleInputRef.current(transcript);
   }, []);
 
-  const { startListening: startVoiceListening, stopListening: stopVoiceListening, toggleListening: toggleVoiceListening, status: recStatus, pauseForSpeaking, resumeAfterSpeaking } = useVoiceRecognition(handleFinalTranscript);
+  const { startListening: startVoiceListening, stopListening: stopVoiceListening, toggleListening: toggleVoiceListening, finishListening: finishVoiceListening, interimText: liveTranscript, status: recStatus, pauseForSpeaking, resumeAfterSpeaking } = useVoiceRecognition(handleFinalTranscript);
 
   // Sync hook status → orbState + active
   useEffect(() => {
@@ -164,6 +177,7 @@ export default function PersistentOrb() {
     } else if (recStatus === 'idle' && orbStateRef.current === 'listening') {
       setOrbState('idle');
     }
+    if (recStatus === 'idle' && dictationRef.current) { dictationRef.current = false; setDictating(false); }
   }, [recStatus]);
 
   // Initialize Nigerian voice engine + sensory engine on mount
@@ -375,81 +389,48 @@ export default function PersistentOrb() {
   // change to her codebase and re-executes the original request.
   const handleCodeApprove = useCallback(async () => {
     setApplyingCode(true);
-    try {
-      let proposalId = codeProposal?.proposal?.id;
-      const targetFile = codeProposal?.target_file || '';
-      const existingCode = codeProposal?.existing_code || '';
-      const proposedCode = codeProposal?.proposed_code || '';
-
-      // If the proposal came from a fresh code edit (not from pending),
-      // the proposal record already exists from atlasCodeEdit phase 2.
-      // If it came from limitation detection, create the proposal first.
-      if (!proposalId && codeProposal?.source !== 'codebase_scan' && codeProposal?.source !== 'pending_proposal' && codeProposal?.source !== 'code_snippet') {
-        const res = await base44.functions.invoke('atlasSelfEdit', {
-          limitation: codeProposal.limitation,
-          user_input: codeProposal.userInput,
-          failed_response: codeProposal.failedResponse,
-        });
-        const data = res.data;
-        if (data?.success && data?.proposal) {
-          proposalId = data.proposal.id;
-        }
-      }
-
-      // === SAVE the approved code change ===
-      if (proposalId) {
-        const applyRes = await base44.functions.invoke('atlasApplyCodeEdit', {
-          proposal_id: proposalId,
-          target_file: targetFile,
-          existing_code: existingCode,
-          proposed_code: proposedCode,
-        });
-        if (!applyRes.data?.success) {
-          throw new Error(applyRes.data?.error || 'Apply failed');
-        }
-
-        // === GENESIS ENGINE — ATLAS writes her own code to GitHub ===
-        // HONESTY RULE: ATLAS only says she committed if the commit_url
-        // actually came back. If Genesis fails, she tells the truth.
-        let genesisCommitted = false;
-        let commitUrl = null;
-        let genesisError = null;
-        try {
-          const genesisRes = await base44.functions.invoke('atlasGenesisWrite', {
-            proposal_id: proposalId,
-            target_file: targetFile,
-            proposed_code: proposedCode,
-          });
-          if (genesisRes.data?.success && genesisRes.data?.commit_url) {
-            genesisCommitted = true;
-            commitUrl = genesisRes.data.commit_url;
-          } else {
-            genesisError = genesisRes.data?.error || 'No commit URL returned';
-          }
-        } catch (genesisErr) {
-          genesisError = genesisErr?.response?.data?.error || genesisErr?.message || 'Genesis function failed';
-        }
-
-        setCodeProposal(null);
-        setApplyingCode(false);
-
-        const msg = genesisCommitted
-          ? `Done. I've written the code for ${targetFile} to my own repository. ${codeProposal?.expected_benefit || ''} I'm testing it now, and I'll put it live myself once it builds cleanly.`
-          : genesisError
-          ? `I approved the change and saved it, but I could NOT commit it to GitHub — the Genesis Engine reported an error: ${genesisError}. The proposal is in the Evolution Center. I won't pretend it's committed when it isn't.`
-          : `I approved the change but could NOT confirm a GitHub commit. The proposal is saved in the Evolution Center — please verify it there. I won't claim success without proof.`;
-        setResponse(msg);
-        setVizType('expressive');
-        setUserMessage('');
-        speak(msg);
-        return;
-      }
-    } catch (e) {
+    const { saveCodeProposal, markProposal } = await import('@/lib/cognitive/evolution');
+    const targetFile = codeProposal?.target_file || '';
+    const proposedCode = codeProposal?.proposed_code || '';
+    let evolutionId = codeProposal?.evolution_id || null;
+    const finish = (msg) => {
       setApplyingCode(false);
       setCodeProposal(null);
-      const errMsg = "I ran into an issue processing that approval. The proposal is saved in the Evolution Center for your review.";
-      setResponse(errMsg);
-      speak(errMsg);
+      setResponse(msg);
+      setVizType('expressive');
+      setUserMessage('');
+      speak(msg);
+    };
+    try {
+      // Every proposal lives in the Evolution Center, whatever happens next.
+      if (!evolutionId) evolutionId = await saveCodeProposal(codeProposal || {});
+
+      if (!targetFile || proposedCode.length < 20) {
+        finish("There's no finished code in this proposal yet, so I didn't commit anything. It's saved in the Evolution Center. Ask me again and I'll write the actual change.");
+        return;
+      }
+
+      await markProposal(evolutionId, { status: 'Approved' });
+
+      // === GENESIS ENGINE — ATLAS writes her own code to GitHub ===
+      // HONESTY RULE: only say it's committed when GitHub gave back a link.
+      const genesisRes = await base44.functions.invoke('atlasGenesisWrite', {
+        proposal_id: evolutionId || `prop_${Date.now()}`,
+        target_file: targetFile,
+        proposed_code: proposedCode,
+      });
+      const g = genesisRes?.data || {};
+      if (g.success && g.commit_url) {
+        await markProposal(evolutionId, {
+          status: 'Applied',
+          test_results: JSON.stringify({ target_file: targetFile, pr_url: g.commit_url, applied_at: new Date().toISOString() }),
+        });
+        finish(`Done. I saved the change to ${targetFile} on GitHub. ${codeProposal?.expected_benefit || ''} I'm test-building it now, and I'll put it live myself once it builds cleanly.`.replace(/\s+/g, ' ').trim());
+      } else {
+        finish(`I couldn't save that change to GitHub. ${g.error || 'GitHub gave no answer.'} The proposal is approved and waiting in the Evolution Center, and nothing live has changed.`);
+      }
+    } catch (e) {
+      finish(`Something went wrong while approving that: ${e?.message || 'unknown error'}. The proposal is in the Evolution Center, and nothing live has changed.`);
     }
   }, [codeProposal, speak]);
 
@@ -1881,8 +1862,20 @@ export default function PersistentOrb() {
                 'If you accept, I write the code, test it, and put it live myself once it builds cleanly.',
               ].filter((l) => l !== null).join('\n'),
             });
-            setCodeProposal({
+            const limitProposal = {
+              ...selectData,
               ...diffData,
+              limitation: limitationCtx,
+              userInput: text,
+              failedResponse: responseText,
+              real_source: !!realSource,
+            };
+            try {
+              const { saveCodeProposal } = await import('@/lib/cognitive/evolution');
+              limitProposal.evolution_id = await saveCodeProposal(limitProposal);
+            } catch {}
+            setCodeProposal({
+              ...limitProposal,
               limitation: limitationCtx,
               userInput: text,
               failedResponse: responseText,
@@ -2071,6 +2064,7 @@ export default function PersistentOrb() {
   };
 
   const handleOrbTap = () => {
+    if (dictationRef.current) { dictationRef.current = false; setDictating(false); }
     setActive(true);
     if (showSettings) {
       setShowSettings(false);
@@ -2580,19 +2574,25 @@ export default function PersistentOrb() {
         </button>
           <input
             type="text"
-            value={textInput}
+            value={dictating && listening ? [dictationBaseRef.current.trim(), liveTranscript].filter(Boolean).join(' ') : textInput}
+            readOnly={dictating && listening}
             onChange={(e) => setTextInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') submitInput();
             }}
-            placeholder={attachedFile ? 'Add a message…' : 'Ask ATLAS…'}
+            placeholder={dictating && listening ? 'Listening… speak, then tap stop to edit' : (attachedFile ? 'Add a message…' : 'Ask ATLAS…')}
             disabled={processing}
             className="flex-1 bg-transparent text-xs text-slate-200 placeholder-slate-600 outline-none font-light px-1 min-w-0"
           />
         <button
           onClick={() => {
             if (speaking) stopSpeaking();
-            toggleListening();
+            if (listening && dictationRef.current) { finishVoiceListening(); return; }
+            if (listening) { toggleListening(); return; }
+            dictationRef.current = true;
+            dictationBaseRef.current = textInput;
+            setDictating(true);
+            startListening();
           }}
           disabled={processing}
           className={`p-1.5 rounded-full transition-all disabled:opacity-30 ${
@@ -2614,6 +2614,24 @@ export default function PersistentOrb() {
         </button>
         </div>
       </div>
+
+      {/* Call mode: your words, live, on a see-through panel while you speak */}
+      <AnimatePresence>
+        {listening && !dictating && liveTranscript && (
+          <motion.div
+            key="live-transcript"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="fixed left-1/2 -translate-x-1/2 bottom-36 z-40 w-[min(92vw,560px)] pointer-events-none"
+          >
+            <div className="rounded-2xl border border-cyan-400/20 bg-slate-950/30 backdrop-blur-md px-4 py-3 text-center" style={{ boxShadow: '0 0 24px rgba(6,182,212,0.12)' }}>
+              <div className="text-[9px] font-mono tracking-[0.2em] text-cyan-400/60 mb-1">YOU</div>
+              <p className="text-sm text-slate-100/90 font-light leading-relaxed">{liveTranscript}</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Dev mode debug tag */}
       {DEV_MODE && vizType && (
