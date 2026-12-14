@@ -7,8 +7,8 @@ import { orRequest, buildSystemPrompt } from '@/lib/atlasBrain';
 const DB_KEY = 'atlas_db_v1';
 const uid = () => (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : 'id_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2);
 const nowIso = () => new Date().toISOString();
-function loadDB() { try { return JSON.parse(localStorage.getItem(DB_KEY) || '{}'); } catch { return {}; } }
-function saveDB(db) { try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch {} }
+function loadDB() { try { return JSON.parse(localStorage.getItem(DB_KEY) || '{}'); } catch (err) { console.warn('Failed to load DB from localStorage:', err); return {}; } }
+function saveDB(db) { try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch (err) { console.warn('Failed to save DB to localStorage:', err); } }
 function getColl(n) { const db = loadDB(); if (!Array.isArray(db[n])) { db[n] = []; saveDB(db); } return db[n]; }
 const OPTION_KEYS = new Set(['orderBy', 'order', 'limit', 'offset', 'select', 'fields', 'sort']);
 function matchOp(val, op) {
@@ -48,7 +48,7 @@ function mirror(body) {
   if (serverDb === 'off') return;
   fetch('/api/data', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
     .then((r) => r.json()).then((j) => { if (j && j.code === 'no_db') serverDb = 'off'; else if (j && j.ok) serverDb = 'on'; })
-    .catch(() => {});
+    .catch((err) => { console.warn('Server mirror failed:', err); });
 }
 
 // Pull everything from the server copy and merge it with this browser's copy.
@@ -77,7 +77,7 @@ export async function syncFromServer(timeoutMs = 5000) {
     saveDB(merged);
     if (Object.keys(localOnly).length) mirror({ action: 'import', db: localOnly });
     return 'on';
-  } catch { return 'error'; }
+  } catch (err) { console.warn('syncFromServer failed:', err); return 'error'; }
 }
 export const serverDataStatus = () => serverDb;
 
@@ -94,12 +94,12 @@ const entityApi = (n) => ({
   // Pages can listen for changes to this kind of record. Returns a function that stops listening.
   subscribe: (cb) => {
     if (typeof window === 'undefined' || typeof cb !== 'function') return () => {};
-    const h = (e) => { if (!e.detail || e.detail === n || e.detail === '*') { try { cb(); } catch {} } };
+    const h = (e) => { if (!e.detail || e.detail === n || e.detail === '*') { try { cb(); } catch (err) { console.warn('Subscription callback error:', err); } } };
     window.addEventListener('atlas:data', h);
     return () => window.removeEventListener('atlas:data', h);
   },
 });
-const notify = (n) => { try { window.dispatchEvent(new CustomEvent('atlas:data', { detail: n })); } catch {} };
+const notify = (n) => { try { window.dispatchEvent(new CustomEvent('atlas:data', { detail: n })); } catch (err) { console.warn('Failed to notify data listeners:', err); } };
 const entities = new Proxy({}, { get: (_t, p) => entityApi(String(p)) });
 
 const extractPrompt = (a0) => { if (a0 == null) return ''; if (typeof a0 === 'string') return a0; return a0.prompt || a0.input || a0.message || a0.text || a0.query || a0.content || JSON.stringify(a0); };
