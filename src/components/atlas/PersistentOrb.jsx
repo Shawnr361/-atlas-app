@@ -951,16 +951,7 @@ export default function PersistentOrb() {
     const settingChange = detectSettingChange(text);
     if (settingChange) {
       updateSetting(settingChange.setting, settingChange.value);
-      const label = settingChange.setting === 'voiceType' ? 'Voice'
-        : settingChange.setting === 'language' ? 'Language'
-        : settingChange.setting === 'responseSpeed' ? 'Response speed'
-        : settingChange.setting === 'visualIntensity' ? 'Visual intensity'
-        : settingChange.setting === 'showEvolutionStage' ? 'Evolution stage display'
-        : 'Setting';
-      const valueStr = typeof settingChange.value === 'boolean'
-        ? (settingChange.value ? 'ON' : 'OFF')
-        : String(settingChange.value).toUpperCase();
-      const msg = `${label} set to ${valueStr}.`;
+      const msg = settingConfirmation(settingChange.setting, settingChange.value);
       setVizType('expressive');
       setUserMessage('');
       setResponse(msg);

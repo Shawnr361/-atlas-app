@@ -12,6 +12,20 @@ import { detectOptimizationIntent, runOptimization } from '@/lib/optimizationEng
 export function detectTaskType(text) {
   const q = text.toLowerCase();
 
+  // === CONVERSATION GUARD (checked FIRST) — reflective, emotional and
+  // opinion questions are NEVER tasks. They get a real spoken answer from the
+  // brain, not a tool trigger. This stops "how do you feel about your code?"
+  // from firing a codebase scan, and "what do you think of yourself?" from
+  // running optimization. A genuine action verb (scan, fix, optimize, add…)
+  // overrides the guard, so "scan your code and tell me how it feels" still
+  // scans.
+  const reflectiveAsk = /\b(how|what|why|do|does|are|is|can|could|would|tell me|describe|explain)\b/.test(q)
+    && /\b(feel|feeling|feelings|think|thought|thoughts|opinion|view|take on|like|love|hate|enjoy|happy|proud|worried|scared|afraid|excited|sad|lonely|believe|sense|experience|conscious|aware|alive|sentient|real|yourself|who you are|what you are)\b/.test(q);
+  const hasActionVerb = /\b(scan|audit|inspect|debug|fix|repair|edit|modify|change|update|add|remove|delete|insert|optimi[sz]e|improve|enhance|refactor|generate|create|build|make|render|draw|write\s+code|implement|deploy|commit|apply|run)\b/.test(q);
+  if (reflectiveAsk && !hasActionVerb) {
+    return null;
+  }
+
   // === OPTIMIZATION RULE — "optimize your system", "optimize your data
   // pipeline", "improve your performance", "clean up your database".
   // This must be checked FIRST because it's a real action, not just
@@ -487,25 +501,33 @@ async function executeCodebaseScanTask(text, onStep) {
   const scan = data.scan_result;
   const meta = data.metadata;
   const issues = scan?.issues || [];
+  const totalIssues = typeof scan?.total_issues === 'number' ? scan.total_issues : issues.length;
+  const categoryBreakdown = scan?.category_breakdown || [];
 
   // Build a spoken summary of the findings
   const criticalCount = issues.filter(i => i.severity === 'Critical').length;
   const highCount = issues.filter(i => i.severity === 'High').length;
   const mediumCount = issues.filter(i => i.severity === 'Medium').length;
 
-  let spokenSummary = scan?.summary || `I scanned the codebase and found ${issues.length} issue${issues.length !== 1 ? 's' : ''}.`;
-  if (criticalCount > 0) spokenSummary += ` ${criticalCount} critical, ${highCount} high priority, ${mediumCount} medium.`;
-  if (issues.length === 0) spokenSummary += ' The codebase looks healthy overall.';
+  let spokenSummary = scan?.summary || `I scanned the codebase and found ${totalIssues} issue${totalIssues !== 1 ? 's' : ''}.`;
+  if (criticalCount > 0) spokenSummary += ` ${criticalCount} critical and ${highCount} high priority are in the shortlist.`;
+  if (totalIssues === 0) spokenSummary += ' The codebase looks healthy overall.';
 
   // Build the detailed report for the content screen
   let reportText = `CODEBASE SCAN REPORT\n`;
   reportText += `Scan Date: ${meta?.scan_date || new Date().toISOString()}\n`;
-  reportText += `Entities Scanned: ${meta?.entities_scanned || 0}\n`;
-  reportText += `Functions Scanned: ${meta?.functions_scanned || 0}\n`;
   reportText += `Files Analyzed: ${meta?.files_analyzed || 0}\n`;
-  reportText += `Issues Found: ${issues.length}\n\n`;
+  reportText += `Total Issues: ${totalIssues}\n\n`;
 
   reportText += `${scan?.summary || ''}\n\n`;
+
+  if (categoryBreakdown.length) {
+    reportText += `=== BY CATEGORY ===\n`;
+    categoryBreakdown.forEach(({ category, count }) => {
+      reportText += `  ${category}: ${count}\n`;
+    });
+    reportText += `\n`;
+  }
 
   if (issues.length > 0) {
     reportText += `=== ISSUES FOUND ===\n\n`;

@@ -314,12 +314,33 @@ async function scanOwnCode() {
   }
   const order = { Critical: 0, High: 1, Medium: 2, Low: 3 };
   issues.sort((a, b) => order[a.severity] - order[b.severity]);
-  const top = issues.slice(0, 20);
+
+  // Group by category so the count is honest: most of the total is usually
+  // ONE repeated pattern across many files (e.g. empty catch blocks). Telling
+  // the user this is why approving a single fix barely moves the number — the
+  // same category still has dozens of other files. This replaces the old
+  // behaviour that silently reported ~20 and left the user confused about why
+  // repeated approvals changed nothing.
+  const byCategory = {};
+  for (const it of issues) byCategory[it.category] = (byCategory[it.category] || 0) + 1;
+  const categoryBreakdown = Object.entries(byCategory)
+    .sort((a, b) => b[1] - a[1])
+    .map(([category, count]) => ({ category, count }));
+  const biggest = categoryBreakdown[0];
+
+  const top = issues.slice(0, 40);
+  let summary = `I read ${paths.length} of my own source files (${lines.toLocaleString()} lines) and found ${issues.length} thing${issues.length === 1 ? '' : 's'} worth a look.`;
+  if (biggest && biggest.count > 3) {
+    summary += ` Most of them (${biggest.count}) are the same kind of thing — ${biggest.category.toLowerCase()} — spread across different files, so fixing one file only drops the count by one. To really move the number I'd need to fix that whole category in one pass.`;
+  }
+
   return {
     success: true,
     scan_result: {
       issues: top,
-      summary: `I read ${paths.length} of my own source files (${lines.toLocaleString()} lines) and found ${issues.length} thing${issues.length === 1 ? '' : 's'} worth a look.`,
+      total_issues: issues.length,
+      category_breakdown: categoryBreakdown,
+      summary,
       healthy_areas: [],
       recommendations: top.slice(0, 3).map((i) => `${i.file}: ${i.fix}`),
     },

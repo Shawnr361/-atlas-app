@@ -27,13 +27,28 @@ export function detectSettingChange(text) {
   const q = text.toLowerCase().trim();
 
   // === Language ===
-  if (/\b(yoruba)\b/.test(q) && /\b(select|switch|use|change|set|speak|language|talk)\b/.test(q))
+  // A language command only fires on a clear switch verb, so an ordinary
+  // sentence that happens to mention Pidgin doesn't flip a setting.
+  const langVerb = /\b(select|switch|use|change|set|speak|talk|reply|respond|answer|language)\b/.test(q);
+
+  // STYLE requests come FIRST, before the single-language locks, so
+  // "don't speak Pidgin all the time", "mix in English", "Nigerian English",
+  // "less Pidgin" set a MIXED style instead of hard-locking to Pidgin.
+  const mentionsAnyLang = /\b(pidgin|broken english|broken|yoruba|hausa|english)\b/.test(q);
+  const asksMix = /\b(mix|both|blend|balance|combine|nigerian english|pure english|proper english|plain english|mostly english|more english|less pidgin|here and there|once in a while|now and then|sometimes|occasional|occasionally|not too much|don'?t overdo)\b/.test(q);
+  const asksDialBack =
+    /\b(not|don'?t|do not|no need|needn'?t|stop|less|reduce|tone down|cut down|ease up|chill|cut back)\b/.test(q) &&
+    /\b(all the time|every (time|sentence|line|reply)|too much|so much|always|constantly|pidgin)\b/.test(q);
+  if (mentionsAnyLang && (asksMix || asksDialBack))
+    return { setting: 'language', value: 'mixed' };
+
+  if (/\b(yoruba)\b/.test(q) && langVerb)
     return { setting: 'language', value: 'yoruba' };
-  if (/\b(hausa)\b/.test(q) && /\b(select|switch|use|change|set|speak|language|talk)\b/.test(q))
+  if (/\b(hausa)\b/.test(q) && langVerb)
     return { setting: 'language', value: 'hausa' };
-  if (/\b(pidgin|nigerian pidgin|broken)\b/.test(q) && /\b(select|switch|use|change|set|speak|language|talk)\b/.test(q))
+  if (/\b(pidgin|nigerian pidgin|broken english)\b/.test(q) && langVerb)
     return { setting: 'language', value: 'pidgin' };
-  if (/\b(english)\b/.test(q) && /\b(select|switch|use|change|set|speak|language|talk)\b/.test(q))
+  if (/\b(english)\b/.test(q) && langVerb)
     return { setting: 'language', value: 'english' };
 
   // === Voice type ===
@@ -115,4 +130,59 @@ export function detectActionCommand(text) {
     return { action: 'showVitals' };
 
   return null;
+}
+
+/**
+ * A natural, spoken confirmation for a setting change — so a language change
+ * sounds like Atlas talking, not a robotic "LANGUAGE SET TO X."
+ */
+const LANGUAGE_CONFIRM = {
+  mixed: "Got it — I'll keep it mostly English and just drop in a little Pidgin here and there.",
+  english: "No wahala, I'll speak plain Nigerian English.",
+  pidgin: "Okay o, I go dey yarn you for Pidgin.",
+  yoruba: "Ó dáa, màá máa fi Yorùbá bá ọ sọ̀rọ̀ nígbà tó bá yẹ.",
+  hausa: "To, zan riƙa amfani da Hausa sa'ad da ya dace.",
+};
+
+export function settingConfirmation(setting, value) {
+  if (setting === 'language') {
+    return LANGUAGE_CONFIRM[value] || `Okay, I'll switch my language to ${value}.`;
+  }
+  const label = setting === 'voiceType' ? 'Voice'
+    : setting === 'responseSpeed' ? 'Response speed'
+    : setting === 'visualIntensity' ? 'Visual intensity'
+    : setting === 'showEvolutionStage' ? 'Evolution stage display'
+    : 'Setting';
+  const valueStr = typeof value === 'boolean'
+    ? (value ? 'ON' : 'OFF')
+    : String(value).toUpperCase();
+  return `${label} set to ${valueStr}.`;
+}
+
+/**
+ * Prompt guidance for how Atlas should blend languages, driven by the saved
+ * language setting (persisted to localStorage so the prompt builders can read
+ * it without the React tree). 'mixed' and 'english' are the natural default:
+ * mostly English, a little Pidgin — never full Pidgin every line.
+ */
+export function languageGuidance() {
+  let lang = 'mixed';
+  try {
+    if (typeof localStorage !== 'undefined') {
+      lang = localStorage.getItem('atlas_language') || 'mixed';
+    }
+  } catch { /* no localStorage */ }
+
+  switch (lang) {
+    case 'pidgin':
+      return 'LANGUAGE: The user wants Pidgin, so lean into Nigerian Pidgin naturally — but still stay clear and easy to follow.';
+    case 'yoruba':
+      return 'LANGUAGE: Weave in Yoruba words and phrases where they fit naturally, alongside Nigerian English. Keep it understandable.';
+    case 'hausa':
+      return 'LANGUAGE: Weave in Hausa words and phrases where they fit naturally, alongside Nigerian English. Keep it understandable.';
+    case 'english':
+    case 'mixed':
+    default:
+      return 'LANGUAGE: Speak mostly natural Nigerian English. You may sprinkle a LITTLE Pidgin or a Yoruba/Hausa phrase once in a while when it genuinely fits — but NOT in every sentence, and never a wall of full Pidgin. Default to English; Pidgin is seasoning, not the whole meal.';
+  }
 }

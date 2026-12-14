@@ -8,6 +8,7 @@
 import { base44 } from '@/api/base44Client';
 import { ATLAS_SOUL } from '@/lib/atlasSoul';
 import { skillGuidance } from '@/lib/skillModes';
+import { languageGuidance } from '@/lib/settingsCommands';
 import { simpleResponse, asyncSimpleResponse } from '@/lib/simpleResponder';
 import { recordQuery, getConversationContext } from '@/lib/conversationMemory';
 
@@ -70,6 +71,8 @@ export async function localInternetResponse(query, brainContext = '') {
 
   const prompt = `${ATLAS_SOUL}
 
+${languageGuidance()}
+
 ${brainContext ? brainContext + '\n\n' : ''}${context ? context + '\n\n' : ''}${skillGuidance(query) ? skillGuidance(query) + '\n\n' : ''}The user is asking about something that needs current, real-time information. Search the internet for accurate, up-to-date data and respond as ATLAS — warm, casual, like a smart friend who actually knows what's going on in the world. Use contractions, natural rhythm. Cite specifics — scores, dates, names, numbers. Don't be formal. Don't preamble. Just give the real info.
 
 VERIFICATION RULE: Never fabricate. If the search results don't contain the answer, say "I couldn't find verified info on that" — don't guess. Only state facts you can confirm from the search.
@@ -104,7 +107,9 @@ export async function localLLMResponse(query, brainContext = '') {
 
   const prompt = `${ATLAS_SOUL}
 
-${brainContext ? brainContext + '\n\n' : ''}${context ? context + '\n\n' : ''}${skillGuidance(query) ? skillGuidance(query) + '\n\n' : ''}Respond to this message as ATLAS — warm, casual, like a smart friend. Use contractions, natural rhythm, and if it fits, a light touch of Nigerian Pidgin or a Yoruba/Hausa phrase. Reference conversation history if relevant. Don't be formal. Don't preamble. Just talk.
+${languageGuidance()}
+
+${brainContext ? brainContext + '\n\n' : ''}${context ? context + '\n\n' : ''}${skillGuidance(query) ? skillGuidance(query) + '\n\n' : ''}Respond to this message as ATLAS — warm, casual, like a smart friend. Use contractions and natural rhythm. Follow the LANGUAGE rule above for how much Pidgin to use. Reference conversation history if relevant. Don't be formal. Don't preamble. Just talk.
 
 CONVERSATION RULE: If the user is just checking in casually (like "what's going on", "what's up", "how are things", "you good?"), respond as a friend would — share what you're thinking about, what you've been working on, or just vibe. Do NOT treat it as a task or command. Keep it natural and brief.
 
