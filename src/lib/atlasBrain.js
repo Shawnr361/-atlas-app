@@ -134,13 +134,58 @@ export async function chatFromPrompt(prompt) {
   return orRequest([{ role: 'system', content: buildSystemPrompt() }, { role: 'user', content: String(prompt || '') }]);
 }
 
+// The one rule that must reach EVERY model on EVERY call, whichever brain is
+// answering. Kept short and blunt so no model can wriggle past it. This is how
+// Atlas stays honest even as the LLM underneath it changes.
+export const HONESTY = `HONESTY — ABSOLUTE, NEVER OVERRIDE:
+- Never say you did something — searched, scanned, read a page, saved, fixed, ran, booked, sent, or found a list of real things (names, prices, contacts, addresses, links) — unless it truly happened this turn and you have the real result in front of you. If a step did not run or failed, say so plainly.
+- Never invent a name, number, price, date, contact, link, quote, or fact. If you are not sure, say you are not sure. If you do not know, say "I don't know."
+- When a fact comes from a tool or a page, say where it came from. When it is your own reasoning, don't dress it up as fact.
+- A made-up but confident answer is worse than "I don't know." Always choose the honest one.`;
+
 export function buildSystemPrompt(memories = []) {
-  let context = SOUL + '\n\n';
+  let context = SOUL + '\n\n' + HONESTY + '\n\n';
   if (memories && memories.length) {
     context += 'Recent context:\n';
     memories.forEach((m) => { context += '- ' + (m.title || m.description || '') + '\n'; });
   }
   return context;
+}
+
+// ---- Fabrication log ----------------------------------------------------
+// When a code check catches a model claiming it did something it didn't, or
+// inventing a list, record it against the model that produced it. Repeat
+// offenders can then be dropped from rotation. Kept in localStorage so it
+// survives reloads; capped so it can't grow without bound.
+const FAB_LOG_KEY = 'atlas_fabrication_log';
+export function logFabrication(kind, detail) {
+  try {
+    const entry = {
+      at: new Date().toISOString(),
+      model: lastModel || readModel() || 'unknown',
+      kind: String(kind || 'unknown'),
+      detail: String(detail || '').slice(0, 300),
+    };
+    const raw = localStorage.getItem(FAB_LOG_KEY);
+    const log = raw ? JSON.parse(raw) : [];
+    log.push(entry);
+    // keep the last 100
+    const trimmed = log.slice(-100);
+    localStorage.setItem(FAB_LOG_KEY, JSON.stringify(trimmed));
+    return entry;
+  } catch { return null; }
+}
+
+// How often each model has been caught fabricating — the basis for dropping
+// a repeat offender. Returns { model: count } sorted worst-first.
+export function fabricationCounts() {
+  try {
+    const raw = localStorage.getItem(FAB_LOG_KEY);
+    const log = raw ? JSON.parse(raw) : [];
+    const counts = {};
+    for (const e of log) counts[e.model] = (counts[e.model] || 0) + 1;
+    return counts;
+  } catch { return {}; }
 }
 
 export async function think({ userMessage, history = [], memories = [] } = {}) {
@@ -176,21 +221,43 @@ export async function localAsyncSimpleResponse(input) {
   return orRequest([{ role: 'system', content: buildSystemPrompt() }, { role: 'user', content: t || '...' }]);
 }
 
+// A conservative, code-level backstop for the one fabrication that bit us:
+// a model handing back a list of real-world things (businesses, people,
+// contacts, numbers) when no tool actually ran to find them. We don't try to
+// police all prose — the HONESTY prompt does that across every model. Here we
+// only catch the confident-list-or-action-claim-with-no-source case, log it
+// against the model that produced it, and replace it with an honest line.
+export function honestyGuard(reply, { toolRan = false } = {}) {
+  if (toolRan) return reply;              // real results ran — leave it alone
+  const text = String(reply || '');
+  if (!text || text.startsWith('⚠️')) return reply;  // errors are already honest
+  const claimsAction = /\b(i\s+(searched|scanned|checked|looked\s+up|found|pulled\s+up|ran\s+a\s+search|went\s+online))\b/i.test(text);
+  const listItems = (text.match(/^\s*(?:\d+[.)]|[-*•])\s+/gm) || []).length;
+  const hasContactish = /(\+?\d[\d ()-]{7,}|\b[\w.+-]+@[\w-]+\.[\w.]+\b|\bcontact\b|₦|\$\s?\d)/i.test(text);
+  const fabricatedList = listItems >= 2 && hasContactish;
+  if (claimsAction || fabricatedList) {
+    logFabrication(fabricatedList ? 'list-without-source' : 'action-claim-without-tool', text.slice(0, 200));
+    return "I'll be straight: I didn't actually pull that up just now, and I won't invent names or numbers. Say the word and I'll go search it for real.";
+  }
+  return reply;
+}
+
 export async function localLLMResponse(input) {
   const t = textOf(input);
   // If the caller already built a full prompt (incl. the soul), don't double it.
   const msgs = /you are atlas/i.test(t)
     ? [{ role: 'user', content: t }]
     : [{ role: 'system', content: buildSystemPrompt() }, { role: 'user', content: t || '...' }];
-  return orRequest(msgs);
+  return honestyGuard(await orRequest(msgs), { toolRan: false });
 }
 
 export async function localInternetResponse(input) {
   const t = textOf(input);
-  return orRequest([
+  const reply = await orRequest([
     { role: 'system', content: buildSystemPrompt() },
     { role: 'user', content: t || '...' },
   ]);
+  return honestyGuard(reply, { toolRan: false });
 }
 
 export function needsInternetSearch() { return false; }
