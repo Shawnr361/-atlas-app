@@ -12,7 +12,6 @@ const SETTING_OPTIONS = [
   { key: 'voiceType', label: 'Voice', values: ['female', 'male'], displayValues: ['FEMALE', 'MALE'] },
   { key: 'responseSpeed', label: 'Speed', values: ['slow', 'normal', 'fast'], displayValues: ['SLOW', 'NORMAL', 'FAST'] },
 ];
-const KEY_KEY = 'atlas_openrouter_key';
 const MODEL_KEY = 'atlas_openrouter_model';
 const clean = (v) => String(v ?? '').replace(/[^\x20-\x7E]/g, '').trim();
 
@@ -20,19 +19,14 @@ export default function SettingsPanel({ onClose, onConfirm }) {
   const mountRef = useRef(null);
   const { settings, updateSetting } = useAtlasSettings();
   const [pulseKey, setPulseKey] = useState(null);
-  const [apiKey, setApiKey] = useState('');
   const [model, setModel] = useState('');
   const [saved, setSaved] = useState(false);
-  const [dirty, setDirty] = useState(false);
   const [test, setTest] = useState({ state: 'idle' }); // idle | testing | done
 
   useEffect(() => {
-    setApiKey(localStorage.getItem(KEY_KEY) || '');
     setModel(localStorage.getItem(MODEL_KEY) || '');
   }, []);
 
-  const hasKey = apiKey.trim().length > 0;
-  const hiddenChars = clean(apiKey) !== apiKey.trim();
   const live = test.state === 'done' && test.ok;
 
   const runTest = async () => {
@@ -45,9 +39,9 @@ export default function SettingsPanel({ onClose, onConfirm }) {
     }
   };
 
-  // Auto-test once on open if a key is saved — the live green light, no tap needed.
+  // Auto-test once on open.
   useEffect(() => {
-    if ((localStorage.getItem(KEY_KEY) || '').trim()) runTest();
+    runTest();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -101,20 +95,18 @@ export default function SettingsPanel({ onClose, onConfirm }) {
   };
 
   const handleSave = () => {
-    const k = clean(apiKey);
-    localStorage.setItem(KEY_KEY, k);
     localStorage.setItem(MODEL_KEY, model.trim());
-    setApiKey(k); setSaved(true); setDirty(false);
-    onConfirm(k ? 'Connection saved. ATLAS is on your own fuel.' : 'Key cleared.');
+    setSaved(true);
+    onConfirm('Settings saved.');
     setTimeout(() => setSaved(false), 2200);
-    if (k) runTest(); // re-verify live right after saving
+    runTest();
   };
 
   const getDisplayValue = (o) => { const v = settings[o.key]; if (o.displayValues) { const i = o.values.indexOf(v); return o.displayValues[i] || String(v).toUpperCase(); } return String(v).toUpperCase(); };
 
-  const dotColor = live ? 'bg-emerald-400 shadow-[0_0_12px_#34d399]' : hasKey ? 'bg-emerald-400/50' : 'bg-amber-400/70 shadow-[0_0_8px_#fbbf24]';
-  const dotLabel = live ? 'LIVE' : hasKey ? 'KEY SAVED' : 'NO KEY';
-  const dotText = live ? 'text-emerald-300' : hasKey ? 'text-emerald-300/70' : 'text-amber-300/80';
+  const dotColor = live ? 'bg-emerald-400 shadow-[0_0_12px_#34d399]' : 'bg-amber-400/70 shadow-[0_0_8px_#fbbf24]';
+  const dotLabel = live ? 'LIVE' : 'CHECKING';
+  const dotText = live ? 'text-emerald-300' : 'text-amber-300/80';
 
   return (
     <>
@@ -143,13 +135,7 @@ export default function SettingsPanel({ onClose, onConfirm }) {
             </div>
           </div>
 
-          <label className="text-[9px] font-mono text-slate-500 uppercase tracking-widest block mb-1.5">OR_API_KEY</label>
-          <input type="password" value={apiKey} onChange={(e) => { setApiKey(e.target.value); setDirty(true); }} placeholder="sk-or-v1-..." className="w-full bg-slate-800/60 border border-slate-700/60 rounded-lg px-3 py-2.5 text-xs text-slate-100 placeholder-slate-600 focus:border-cyan-500/60 focus:outline-none font-mono" />
-          {hiddenChars && (
-            <p className="text-[9px] font-mono text-amber-300/90 mt-1.5 flex items-center gap-1"><AlertTriangle className="w-3 h-3" /> your key contained hidden characters — they'll be cleaned on Save.</p>
-          )}
-
-          <label className="text-[9px] font-mono text-slate-500 uppercase tracking-widest block mb-1.5 mt-4">Brain model</label>
+          <label className="text-[9px] font-mono text-slate-500 uppercase tracking-widest block mb-1.5">Brain model</label>
           <ModelPicker onPick={(id) => setModel(id)} />
 
           <div className="mt-4 flex gap-2">
