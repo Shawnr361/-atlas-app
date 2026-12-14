@@ -2,7 +2,7 @@
 // POST {action:'chat', messages, model?} -> {ok, reply, model}
 // POST {action:'models'} -> every OpenRouter text model with free/paid and price per 1M tokens
 // POST {action:'status'} -> what is set up on the server (never the values themselves).
-import { think, hasKey, hasOpenRouter, hasGemini, modelChain, listModels } from './_lib/llm.js';
+import { think, hasKey, hasOpenRouter, hasGemini, modelChain, listModels, benchGoogle } from './_lib/llm.js';
 import { requireOwner, readBody } from './_lib/gate.js';
 import { dbUrl } from './_lib/db.js';
 import { isConfigured as githubReady } from './_lib/github.js';
@@ -24,9 +24,16 @@ export default async function handler(req, res) {
       { type: 'text', text: 'What shape and colour is in this picture? Answer in five words or fewer.' },
       { type: 'image_url', image_url: { url: TEST_IMAGE } },
     ] : 'What is the capital of Nigeria? Answer in one word.';
+    const t0 = Date.now();
     const r = await think([{ role: 'user', content }], { max_tokens: 60, temperature: 0, budgetMs: 45000 });
-    return res.json({ ok: !!r.ok, model: r.model || null, reply: r.reply || null, error: r.ok ? undefined : r.error, tried: r.tried || [],
+    return res.json({ ms: Date.now() - t0, ok: !!r.ok, model: r.model || null, reply: r.reply || null, error: r.ok ? undefined : r.error, tried: r.tried || [],
       keys: { openrouter: hasOpenRouter(), google: hasGemini() } });
+  }
+  // GET /api/brain?selftest=speed: times Google's picture models (built-in red circle only).
+  if (req.method === 'GET' && req.query?.selftest === 'speed') {
+    if (Date.now() - (lastSelftest.speed || 0) < 120000) return res.status(429).json({ ok: false, error: 'Self-test ran less than 2 minutes ago.' });
+    lastSelftest.speed = Date.now();
+    return res.json(await benchGoogle(TEST_IMAGE));
   }
   if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST only' });
   req.body = await readBody(req);

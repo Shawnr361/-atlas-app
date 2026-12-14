@@ -50,6 +50,39 @@ async function geminiModels() {
 }
 const geminiChain = async () => (await geminiModels()).map((m) => `gemini:${m}`);
 
+// Times Google's models on one small picture, so the fastest settings can be chosen.
+// Runs only from the owner's self-test (at most once every 2 minutes).
+export async function benchGoogle(image) {
+  if (!hasGemini()) return { ok: false, error: 'no GEMINI_API_KEY' };
+  let t = Date.now();
+  geminiCache.at = 0;
+  const ids = await geminiModels();
+  const out = { list_ms: Date.now() - t, models: ids, runs: [] };
+  const msgs = [{ role: 'user', content: [
+    { type: 'text', text: 'What shape and colour is in this picture? Answer in five words or fewer.' },
+    { type: 'image_url', image_url: { url: image } },
+  ] }];
+  const jobs = [];
+  for (const m of ids.slice(0, 3)) for (const effort of (/-lite/.test(m) ? ['none', null] : ['none', 'minimal', 'low'])) {
+    jobs.push((async () => {
+      const t0 = Date.now();
+      try {
+        const res = await fetch(`${GEMINI_BASE}/openai/chat/completions`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${process.env.GEMINI_API_KEY}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: m, messages: msgs, max_tokens: 200, temperature: 0, ...(effort ? { reasoning_effort: effort } : {}) }),
+        });
+        const txt = await res.text();
+        let reply = '';
+        try { reply = JSON.parse(txt)?.choices?.[0]?.message?.content || ''; } catch {}
+        return { model: m, effort, status: res.status, ms: Date.now() - t0, reply: res.ok ? reply.slice(0, 60) : txt.slice(0, 120) };
+      } catch (e) { return { model: m, effort, status: 0, ms: Date.now() - t0, reply: String(e?.message || e) }; }
+    })());
+  }
+  out.runs = await Promise.all(jobs);
+  return out;
+}
+
 // After OpenRouter says the free daily allowance is used up, skip its free models until
 // it resets at midnight UTC (1 AM Kaduna time), so Gemini answers straight away.
 let freeOutUntil = 0;
