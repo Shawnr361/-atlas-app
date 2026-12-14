@@ -84,10 +84,20 @@ export async function vulnerabilityScan(url) {
 export function detectHackingTool(text) {
   if (!text || typeof text !== 'string') return null;
 
-  // Hash/encoding patterns
+  // Hash/encoding patterns (operate on literal input — need no host)
   if (/\b(hash|md5|sha|encode|decode|base64|jwt|jwt-decode)\b/i.test(text)) {
     return 'crypto';
   }
+
+  // A request about Atlas's OWN code or app is NOT a network tool. Without this
+  // guard, "scan your codebase" hit the bare "scan" rule below, grabbed "your"
+  // as a host, and answered "Port scan failed for your". Let it fall through
+  // (to the codebase scanner) unless a real network target is actually named.
+  const codeTarget = /\b(code\s*base|codebase|source\s*code|my\s*code|your\s*code|the\s*code|our\s*code|app'?s?\s*code|your\s*source|your\s*files?|yourself|your\s*own\s*code|the\s*app|this\s*app)\b/i.test(text);
+  const netTarget = /\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b/.test(text)
+    || /\b[a-z0-9-]+\.(com|net|org|io|dev|app|co|ng|gov|edu|xyz|site|online)\b/i.test(text)
+    || /\b(host|server|domain|url|website|web\s*site|ip\s*address|subnet|endpoint|firewall)\b/i.test(text);
+  if (codeTarget && !netTarget) return null;
 
   // DNS/network patterns
   if (/\b(dns|lookup|nslookup|domain|whois|ip info|host)\b/i.test(text)) {
