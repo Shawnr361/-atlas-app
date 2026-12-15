@@ -21,7 +21,21 @@
  */
 import { base44 } from '@/api/base44Client';
 
-const GATE_TIMEOUT_MS = 2800;
+const GATE_TIMEOUT_MS = 1800;
+
+// The gate's only job is to VETO a false tool trigger. A tool can only fire if
+// the message carries tool-ish vocabulary, so if none is present there is
+// nothing to veto and the model gate is pointless. Skipping it there means
+// plain conversation (the common case) pays NO extra model round-trip — which
+// is what was making Atlas feel slow from thinking to responding. When in
+// doubt this returns true (run the gate), so it never silences a real request.
+const TOOLISH = /\b(scan|code|codebase|source|bug|bugs|error|errors|issue|issues|fix|fixes|debug|optimi[sz]e?|audit|inspect|analy[sz]e?|review|vulnerab\w*|recon|run|execute|exec|sandbox|compile|build|deploy|search|look\s*up|lookup|google|web|browse|fetch|open|close|camera|eyes|photo|picture|gallery|screenshot|show|display|vitals|change|set|setting|settings|turn\s*(on|off)|enable|disable|language|pidgin|english|yoruba|voice|speak|mode|remember|forget|memory|note|save|recall|connect|integration|add|create|make|remove|delete|edit|update|write|generate|draw|dns|port|ip|domain|host|url|website|web\s*site|hash|encode|decode|jwt|base64|task|calculate|compute|simulate|nanobot|improve|evolve|upgrade)\b/i;
+
+export function mightNeedTool(text) {
+  const t = String(text || '');
+  if (!t.trim()) return false;
+  return TOOLISH.test(t);
+}
 
 const GATE_PROMPT = `You are the intent gate for ATLAS, a voice assistant. Read the user's whole message and decide what they MEAN, not which words it contains.
 
@@ -85,6 +99,9 @@ export async function classifyMessageIntent(text) {
  * low-confidence, or a failed check) lets them run as before.
  */
 export async function toolsAllowedFor(text) {
+  // Fast path: no tool-ish words → it's conversation. Let the (cheap, sync)
+  // detectors run and match nothing, with NO extra model round-trip.
+  if (!mightNeedTool(text)) return { allowed: true, skipped: true };
   const gate = await classifyMessageIntent(text);
   if (gate && gate.intent === 'talk' && gate.confidence === 'high') {
     return { allowed: false, gate };
