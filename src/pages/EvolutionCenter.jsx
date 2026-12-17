@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { GitBranch, CheckCircle, XCircle, RotateCcw, Play, Sparkles, Shield, Loader2, Wand2, FileCode, Copy, Check, X } from 'lucide-react';
+import { GitBranch, CheckCircle, XCircle, RotateCcw, Play, Sparkles, Shield, Loader2, Wand2, FileCode, Copy, Check, X, MessageSquare, History, Trash2, Calendar } from 'lucide-react';
 import { getProposals, approveProposal, rejectProposal, applyProposal, revertProposal, generateCodeProposal } from '@/lib/cognitive/evolution';
 import { runEvaluation } from '@/lib/cognitive/evaluation';
 import CodeDiffViewer from '@/components/atlas/CodeDiffViewer';
@@ -26,13 +26,27 @@ export default function EvolutionCenter() {
   const [focusArea, setFocusArea] = useState('');
   const [applyResult, setApplyResult] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [chatHistory, setChatHistory] = useState([]);
+  const [selectedChat, setSelectedChat] = useState(null);
 
   const load = () => {
     setLoading(true);
     getProposals().then(p => { setProposals(p); setLoading(false); }).catch(() => setLoading(false));
+    try {
+      const storedHistory = JSON.parse(localStorage.getItem('atlas_chat_history_archive') || '[]');
+      setChatHistory(storedHistory);
+    } catch (e) {
+      setChatHistory([]);
+    }
   };
 
   useEffect(() => { load(); }, []);
+
+  const clearHistoryArchive = () => {
+    localStorage.removeItem('atlas_chat_history_archive');
+    setChatHistory([]);
+    setSelectedChat(null);
+  };
 
   const handleAction = async (id, action) => {
     if (action === 'approve') await approveProposal(id);
@@ -97,6 +111,88 @@ export default function EvolutionCenter() {
 
         {/* Evolution Stage Tracker — permanent rule */}
         <EvolutionStageTracker />
+
+        {/* Chat History Archive Module */}
+        <div className="glass-card rounded-2xl p-5 mb-8 border border-cyan-500/20">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <History className="w-5 h-5 text-cyan-400" />
+              <h2 className="text-lg font-bold text-cyan-300">Chat History Archive</h2>
+              <span className="text-xs text-slate-500 font-mono">({chatHistory.length} sessions)</span>
+            </div>
+            {chatHistory.length > 0 && (
+              <button
+                onClick={clearHistoryArchive}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/10 text-red-400 border border-red-500/30 hover:bg-red-500/20 text-xs font-mono uppercase tracking-wider transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Clear Archive
+              </button>
+            )}
+          </div>
+          <p className="text-xs text-slate-400 mb-4">
+            Review past conversations, search through historical prompts and answers, and inspect previous interaction logs with ATLAS.
+          </p>
+
+          {chatHistory.length === 0 ? (
+            <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-6 text-center">
+              <MessageSquare className="w-8 h-8 text-slate-600 mx-auto mb-2" />
+              <p className="text-xs text-slate-400 font-medium mb-1">No Archived Chats Found</p>
+              <p className="text-[11px] text-slate-500">As you converse with ATLAS in the main terminal, your chat history sessions will be securely archived here for quick review.</p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="md:col-span-1 space-y-2 max-h-80 overflow-y-auto pr-1 scrollbar-thin">
+                {chatHistory.map((session, idx) => (
+                  <div
+                    key={session.id || idx}
+                    onClick={() => setSelectedChat(session)}
+                    className={`p-3 rounded-xl border cursor-pointer transition-all ${
+                      selectedChat?.id === session.id
+                        ? 'border-cyan-500/50 bg-cyan-500/10 text-cyan-200'
+                        : 'border-slate-800/80 bg-slate-950/40 hover:border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="text-[10px] font-mono text-cyan-400 flex items-center gap-1">
+                        <Calendar className="w-3 h-3" /> {session.date || new Date().toLocaleDateString()}
+                      </span>
+                      <span className="text-[10px] font-mono text-slate-500">{session.messages?.length || 0} msgs</span>
+                    </div>
+                    <p className="text-xs font-medium truncate text-slate-200">
+                      {session.title || session.messages?.[0]?.content || 'Conversation session'}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="md:col-span-2 rounded-xl border border-slate-800 bg-slate-950/60 p-4 max-h-80 overflow-y-auto scrollbar-thin">
+                {selectedChat ? (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+                      <span className="text-xs font-mono text-cyan-300 font-bold">
+                        Session Archive: {selectedChat.title || 'Conversation Detail'}
+                      </span>
+                      <span className="text-[10px] text-slate-500 font-mono">{selectedChat.date}</span>
+                    </div>
+                    {selectedChat.messages?.map((msg, mIdx) => (
+                      <div key={mIdx} className={`p-2.5 rounded-lg text-xs ${msg.role === 'user' ? 'bg-cyan-500/10 border border-cyan-500/20 text-cyan-100 ml-4' : 'bg-slate-900/80 border border-slate-800 text-slate-300 mr-4'}`}>
+                        <div className="flex items-center gap-1 mb-1">
+                          <span className="font-bold font-mono text-[10px] uppercase text-slate-400">{msg.role}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="h-full flex flex-col items-center justify-center text-center py-12">
+                    <MessageSquare className="w-8 h-8 text-slate-700 mb-2" />
+                    <p className="text-xs text-slate-500">Select a chat session from the left list to inspect full transcripts.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
 
         {/* Generate Proposal */}
         <div className="glass-card rounded-2xl p-5 mb-8 border border-cyan-500/20">
