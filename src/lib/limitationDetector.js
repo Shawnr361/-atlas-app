@@ -38,3 +38,44 @@ export function detectCodeLimitation(userInput, atlasResponse) {
 
   return null;
 }
+
+/**
+ * The inverse of detectCodeLimitation. Detects when ATLAS has COMMITTED to
+ * producing code in THIS turn — because the user asked her to build/show it,
+ * or because her own reply promises code / a proposal / a panel, or claims one
+ * already exists. When this fires, the app must actually run the proposal flow
+ * and open the panel. ATLAS must never say a panel or result exists unless the
+ * app really produced it.
+ *
+ * Returns { build: true, userAsked, claimed } or null.
+ */
+export function detectCodeIntent(userInput, atlasResponse) {
+  const u = String(userInput || '').toLowerCase();
+  const r = String(atlasResponse || '').toLowerCase();
+
+  // The user explicitly tells her to build / show / ship the code change.
+  // Anchored on a code noun so plain chat ("do it") doesn't trigger it.
+  const userAsked = [
+    /\b(show|see|view|open|pull up) (me )?(the |that )?(code|proposal|diff|panel)\b/,
+    /\b(write|build|create|make|generate|code) (the |that |it |up )?(code|proposal|module|feature|fix|upgrade|cache|function|component)\b/,
+    /\blet'?s (do it|build it|write it|code it|get into it|make it happen)\b/,
+    /\b(go ahead|yes) (and )?(build|write|create|make|code|do) it\b/,
+  ].some((p) => p.test(u));
+
+  // Her own reply commits to producing code this turn, or claims a panel/result
+  // that the app has to actually open.
+  const claimed = [
+    /\b(let'?s|i'?ll|i will|i'?m going to|lemme|let me)\b[^.!?]*\b(write|build|create|put together|pull together|draft|code|generate)\b[^.!?]*\b(code|proposal|structure|module|cache|it|this)\b/,
+    /\bi'?ve (written|built|created|put together|pulled together|drafted|generated|prepared|compiled)\b[^.!?]*\b(code|proposal|structure|module|cache)\b/,
+    /\b(take a look at|check|review|see|open)\b[^.!?]*\b(code|proposal)\b[^.!?]*\b(panel|below|above|here|now)?\b/,
+    /\bcode panel\b/,
+    /\bin the panel\b/,
+    /\bhere('?s| is)\b[^.!?]*\b(the )?(complete |full )?(code|proposal)\b/,
+    /\b(ready|good) to (deploy|merge|ship)\b/,
+    /\bi'?ll show you (the|a|your) (code|proposal)\b/,
+    /\bwrite the code\b[^.!?]*\bright now\b/,
+  ].some((p) => p.test(r));
+
+  if (userAsked || claimed) return { build: true, userAsked, claimed };
+  return null;
+}

@@ -175,12 +175,12 @@ async function handleApplyModule(payload, res) {
   return res.status(200).json({ success: true, commit_url: pr.html_url, branch });
 }
 
+// Applying an approved code change must actually write it. This used to be a
+// no-op that returned success without committing, so the app would tell Tee the
+// change was live when nothing had been written. Now it does the real write
+// (same path as genesis-write) and reports exactly what changed, or that nothing did.
 async function handleApplyCodeEdit(payload, res) {
-  const { proposal_id, target_file, proposed_code } = payload;
-  if (!target_file || !proposed_code) {
-    return res.status(200).json({ success: false, error: 'target_file and proposed_code are required.' });
-  }
-  return res.status(200).json({ success: true, proposal_id: proposal_id || null, target_file, validated: true });
+  return handleGenesisWrite(payload, res);
 }
 
 async function handleCodeEdit(payload, res) {
@@ -252,16 +252,52 @@ async function handleGenesisWrite(payload, res) {
   }
   if (!safePath(target_file)) return res.status(200).json({ success: false, error: `I can only write files under src/ or api/, not ${target_file}.` });
   if (proposed_code.length < 20) return res.status(200).json({ success: false, error: 'The proposed code is empty, so I did not commit it.' });
+
+  // Check my own work: if the proposed code is the same as what's already live,
+  // there's nothing to change, so say so plainly instead of claiming a fix.
+  const norm = (s) => s.replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').replace(/\n+$/, '');
+  try {
+    const live = await getFileContent(target_file);
+    if (norm(live.content) === norm(proposed_code)) {
+      return res.status(200).json({
+        success: false,
+        state: 'no_change',
+        target_file,
+        error: `The code I was about to write to ${target_file} is identical to what's already there, so there's nothing to change. I didn't commit anything, and this isn't fixed.`,
+      });
+    }
+  } catch {
+    // Couldn't read the live file (new file, or read failed) — go ahead and write.
+  }
+
   const branch = `atlas/${proposal_id || Date.now()}`;
   await createBranch(branch);
-  await putFile(target_file, proposed_code, `ATLAS: update ${target_file}`, branch);
+  const put = await putFile(target_file, proposed_code, `ATLAS: update ${target_file}`, branch);
+
+  // Read back exactly what the commit changed, so I report real file/line counts
+  // and never claim a change that didn't land.
+  let changed = null;
+  try {
+    const sha = put?.commit?.sha;
+    if (sha) {
+      const c = await ghFetch(`/commits/${sha}`);
+      changed = {
+        files: (c.files || []).map((f) => ({ file: f.filename, additions: f.additions, deletions: f.deletions, status: f.status })),
+        additions: c.stats?.additions ?? null,
+        deletions: c.stats?.deletions ?? null,
+      };
+    }
+  } catch {
+    // Stats read failed — the commit still happened; just don't report counts.
+  }
+
   const pr = await openPR(
     branch,
     undefined,
     `ATLAS: ${target_file}`,
     `Proposed and approved by ATLAS in-app.\nProposal ID: ${proposal_id || 'n/a'}\n\nMerge this PR to make the change live.`
   );
-  return res.status(200).json({ success: true, commit_url: pr.html_url, branch, pr_number: pr.number });
+  return res.status(200).json({ success: true, state: 'committed', commit_url: pr.html_url, branch, pr_number: pr.number, target_file, changed });
 }
 
 // Puts an approved ATLAS change live: only once Vercel has built the change's

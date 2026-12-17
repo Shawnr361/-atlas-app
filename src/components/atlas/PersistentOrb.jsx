@@ -14,7 +14,7 @@ import { detectSimIntent } from '@/lib/simEngine';
 import { analyzeForNanotech, detectAtlasSelfSubject } from '@/lib/nanotechEngine';
 import { detectSettingsCommand, detectSettingChange, detectActionCommand } from '@/lib/settingsCommands';
 import { localSimpleResponse, localAsyncSimpleResponse, localLLMResponse, needsInternetSearch, localInternetResponse } from '@/lib/localFallback';
-import { loadBrainContext, recordMemory, detectMemoryCommand, handleMemoryCommand, rememberTurn } from '@/lib/atlasBrain';
+import { loadBrainContext, recordMemory, detectMemoryCommand, handleMemoryCommand, rememberTurn, getHistoryMessages } from '@/lib/atlasBrain';
 
 import { detectBusinessIntent, handleBusinessQuery } from '@/lib/biEngine';
 import ErrorLogPanel from '@/components/atlas/ErrorLogPanel';
@@ -51,7 +51,7 @@ import { sanitizeResponse } from '@/lib/responseSanitizer';
 import { detectBrowserIntent } from '@/lib/browserIntent';
 import { detectNetAccessIntent } from '@/lib/netAccessIntent';
 import { detectDeviceControl } from '@/lib/deviceControl';
-import { detectCodeLimitation } from '@/lib/limitationDetector';
+import { detectCodeLimitation, detectCodeIntent } from '@/lib/limitationDetector';
 import { detectReviewClaim } from '@/lib/reviewClaimDetector';
 import { getSourceFile } from '@/lib/sourceReader';
 import { detectApprovalCommand } from '@/lib/approvalCommands';
@@ -659,8 +659,8 @@ export default function PersistentOrb() {
     setApplyingQueue(false);
 
     const msg = succeeded.length === results.length
-      ? `All ${results.length} actions approved and applied to my codebase. ${committed.length} committed to GitHub. The queue is clear.`
-      : `${succeeded.length}/${results.length} actions applied successfully. The rest had issues — they're saved in the Evolution Center for manual review.`;
+      ? `All ${results.length} approved. ${committed.length} committed to GitHub as pull requests — they go live once each build passes. The queue is clear.`
+      : `${committed.length}/${results.length} committed to GitHub as pull requests (live once the build passes). The rest had issues — they're saved in the Evolution Center for manual review.`;
     setResponse(msg);
     setVizType('expressive');
     setUserMessage('');
@@ -699,7 +699,7 @@ export default function PersistentOrb() {
       setInstallingModule(false);
 
       const msg = commitUrl
-        ? `Module "${mod?.name}" installed and committed to my codebase — see it at ${commitUrl}. The source code is live now.${mod?.integration_plan ? ' Integration plan: ' + mod.integration_plan : ''}`
+        ? `Module "${mod?.name}" committed to my codebase as a pull request — see it at ${commitUrl}. It goes live once the build passes.${mod?.integration_plan ? ' Integration plan: ' + mod.integration_plan : ''}`
         : applyError
         ? `I saved "${mod?.name}" but couldn't commit it to GitHub — ${applyError}. The module is marked active — check the Evolution Center.`
         : `Module "${mod?.name}" activated. It's now part of my active engine stack.`;
@@ -1310,11 +1310,11 @@ export default function PersistentOrb() {
         const result = await applyApprovedChanges(true);
         setThinkingSteps([]);
         setUserMessage('');
-        const msg = result.total === 0
-          ? "There are no approved changes to apply right now. Everything is already in the codebase."
-          : result.succeeded === result.total
-          ? `Done — wrote all ${result.total} approved changes to my codebase. They're live now.`
-          : `${result.succeeded}/${result.total} changes applied. The rest had issues and are saved in the Evolution Center.`;
+        // Report exactly what the write returned — a real commit (which goes live
+        // after the build), nothing-changed, or an error. Never claim "live now".
+        const msg = result.success
+          ? result.notification
+          : (result.error || "There was nothing to apply — I didn't write anything, so nothing's fixed.");
         setResponse(msg);
         setVizType('expressive');
         speak(msg);
@@ -2060,11 +2060,21 @@ export default function PersistentOrb() {
     // the frontend (via import.meta.glob) and generates a genuine diff.
     // No hallucinated code — the existing_code is verbatim from the source.
     const limitation = detectCodeLimitation(text, responseText);
-    if (limitation?.shouldSelfEdit) {
-      setThinkingSteps(['Analyzing code limitation...', 'Identifying target file...']);
-      setResponse((prev) => `${prev || ''}\n\nI can't do that yet, so I'm working on an improvement. I'll show you the proposal in a moment.`);
-      const limitationCtx = limitation.limitation;
-      const editRequest = `Fix limitation: ${limitationCtx}. Original user request: ${text}`;
+    // If ATLAS's reply commits to or claims code/a proposal/a panel, or the user
+    // asked her to build/show it, we must ACTUALLY generate it this turn — never
+    // leave a claim of a panel that isn't open.
+    const codeIntent = !limitation?.shouldSelfEdit ? detectCodeIntent(text, responseText) : null;
+    if (limitation?.shouldSelfEdit || codeIntent?.build) {
+      setOrbState('processing');
+      setThinkingSteps(['Pulling the real source...', 'Writing the actual code...']);
+      setResponse(limitation?.shouldSelfEdit
+        ? "I can't do that one yet, so I'm building the fix now. The proposal panel opens right here once it's ready."
+        : "Give me a moment — I'm pulling the real code together now. The proposal panel opens right here once it's ready.");
+      const limitationCtx = limitation?.limitation || '';
+      const histForEdit = getHistoryMessages(4).map((m) => `${m.role}: ${m.content}`).join('\n');
+      const editRequest = limitation?.shouldSelfEdit
+        ? `Fix limitation: ${limitationCtx}. Original user request: ${text}`
+        : `Build the real code change being discussed, now.\nRecent conversation:\n${histForEdit}\nUser just said: "${text}"\nWhat ATLAS told the user she would do: "${responseText}"\nProduce a genuine diff for this change.`;
 
       // Phase 1: Select the target file
       base44.functions.invoke('atlasCodeEdit', {
@@ -2075,6 +2085,8 @@ export default function PersistentOrb() {
           const selectData = selectRes.data;
           if (!selectData?.success) {
             setThinkingSteps([]);
+            setOrbState('idle');
+            setResponse("I couldn't work out which file to change for that, and I won't pretend a panel is open when it isn't. Tell me the part you want changed and I'll build it.");
             return;
           }
 
@@ -2133,17 +2145,24 @@ export default function PersistentOrb() {
               failedResponse: responseText,
               real_source: !!realSource,
             });
+            setOrbState('idle');
+            setResponse(`The code proposal for ${targetFile} is open in the panel now — review it and tell me to deploy.`);
           } else {
             setThinkingSteps([]);
-            setResponse((prev) => `${prev || ''}\n\nI couldn't put an improvement together this time. ${diffData?.error || ''}`.trim());
+            setOrbState('idle');
+            setResponse(`I couldn't put the code together this time, so there's nothing in the panel — I won't pretend there is. ${diffData?.error || "Say it again and I'll retry."}`.trim());
           }
         })
-        .catch(() => setThinkingSteps([]));
+        .catch(() => {
+          setThinkingSteps([]);
+          setOrbState('idle');
+          setResponse("I couldn't build that just now, and there's no panel open. Say it again and I'll try fresh.");
+        });
     }
 
     // === MODULE PROPOSAL CHECK — if there are pending auto-proposed modules
     // from background evolution, surface them for user approval. ===
-    if (!codeProposal && !limitation?.shouldSelfEdit) {
+    if (!codeProposal && !limitation?.shouldSelfEdit && !codeIntent?.build) {
       base44.entities.ModuleInstallation.filter({ status: 'Proposed', auto_proposed: true })
         .then((pending) => {
           if (pending.length > 0) {
@@ -2159,7 +2178,7 @@ export default function PersistentOrb() {
     // the pending actions queue so the user can see and approve/decline
     // them — without needing to ask separately. The panel appears
     // alongside the spoken response.
-    if (!codeProposal && !limitation?.shouldSelfEdit && !pendingQueue && detectReviewClaim(responseText)) {
+    if (!codeProposal && !limitation?.shouldSelfEdit && !codeIntent?.build && !pendingQueue && detectReviewClaim(responseText)) {
       base44.entities.EvolutionProposal.filter(
         { status: 'Proposed' },
         '-created_date',
@@ -2183,6 +2202,10 @@ export default function PersistentOrb() {
               userInput: text,
             }));
             setPendingQueue(queue);
+          } else {
+            // She claimed something is ready for review, but nothing is actually
+            // queued. Never let that claim stand — correct it plainly.
+            setResponse("I said that like it was ready, but there's nothing in the panel to review — I hadn't actually prepared it. Tell me to build it and I'll generate the real code now.");
           }
         })
         .catch(() => {});
@@ -2450,11 +2473,21 @@ export default function PersistentOrb() {
   };
 
   const submitInput = () => {
-    if (!textInput.trim() && !attachedFile) return;
+    // While dictating, the live words live in the voice hook, not in textInput,
+    // so read them straight from there. That way the send button works while the
+    // mic is still on — no stopping the mic first, then hitting send.
+    const dictatingNow = dictating && listening;
+    const outgoing = dictatingNow
+      ? [dictationBaseRef.current.trim(), liveTranscript].filter(Boolean).join(' ')
+      : textInput;
+    if (!outgoing.trim() && !attachedFile) return;
+    // Sending stops the mic and sends what's there in one tap.
+    dictationRef.current = false;
+    setDictating(false);
     stopVoiceListening();
     if (attachedFile) {
       const file = attachedFile;
-      const msg = textInput.trim() || null;
+      const msg = outgoing.trim() || null;
       setAttachedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       setTextInput('');
@@ -2462,7 +2495,7 @@ export default function PersistentOrb() {
     } else {
       voiceTurnRef.current = false;
       callModeRef.current = false;
-      if (NOTIFY_REQUEST.test(textInput)) {
+      if (NOTIFY_REQUEST.test(outgoing)) {
         // Ask in a pop-up; the browser's own prompt comes from that tap.
         askPermission({
           title: 'Turn on background mode',
@@ -2484,7 +2517,7 @@ export default function PersistentOrb() {
       holdScreenAwake(true);
       // Clear the box the moment it's sent — the message already shows as sent
       // above, so leaving the text sitting in the input reads as "not sent yet".
-      const toSend = textInput;
+      const toSend = outgoing;
       setTextInput('');
       handleInput(toSend);
     }
@@ -2927,7 +2960,7 @@ export default function PersistentOrb() {
         </button>
         <button
           onClick={submitInput}
-          disabled={(!textInput.trim() && !attachedFile) || processing}
+          disabled={((dictating && listening ? [dictationBaseRef.current.trim(), liveTranscript].filter(Boolean).join(' ') : textInput).trim() === '' && !attachedFile) || processing}
           className="p-1.5 rounded-full text-cyan-400/60 hover:text-cyan-400 transition-all disabled:opacity-30"
           aria-label="Send"
         >

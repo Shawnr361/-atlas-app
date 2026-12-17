@@ -54,8 +54,23 @@ export async function applyApprovedChanges(autoApproveProposed = false) {
     if (result?.success) {
       // Clear the pending proposal
       sessionStorage.removeItem('pendingCodeProposal');
-      console.log(`[APPLY] Successfully committed changes to GitHub and applied proposal:`, result);
-      return { success: true, notification: 'Changes successfully pushed and applied to GitHub.', ...result };
+      console.log(`[APPLY] Committed change to GitHub:`, result);
+      const where = result.target_file || target_file;
+      const ch = result.changed;
+      const counts = ch && (ch.additions != null || ch.deletions != null)
+        ? ` (+${ch.additions ?? 0} / −${ch.deletions ?? 0} lines)`
+        : '';
+      // genesis-write opens a PR; it goes live only after the build passes —
+      // so don't claim it's already live.
+      return {
+        success: true,
+        notification: `Committed the change to ${where}${counts}. It opens a pull request and goes live once the build passes.`,
+        ...result,
+      };
+    } else if (result?.state === 'no_change') {
+      // Proposed code matched what's already there — nothing was committed.
+      console.warn('[APPLY] No change: proposed code identical to live file.');
+      return { success: false, state: 'no_change', error: result?.error || `The code was identical to what's already in ${target_file}, so nothing changed — this isn't fixed.` };
     } else {
       console.error('[APPLY] Backend returned error:', result?.error);
       return { success: false, error: result?.error };
