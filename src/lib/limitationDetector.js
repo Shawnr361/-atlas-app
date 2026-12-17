@@ -19,6 +19,7 @@ export function detectCodeLimitation(userInput, atlasResponse) {
     /i (would need to|need to) (update|modify|change|fix) (my|the) code/,
     /that (feature|capability|function) (isn'?t|is not) (available|supported|implemented)/,
     /i can'?t process that right now — but i'?m working on improving my prompt/,
+    /omo, i cannot do that one at all right now/i,
     /i cannot touch your source code without you deploying/i
   ];
 
