@@ -57,7 +57,7 @@ export function detectCodeIntent(userInput, atlasResponse) {
   // Anchored on a code noun so plain chat ("do it") doesn't trigger it.
   const userAsked = [
     /\b(show|see|view|open|pull up) (me )?(the |that )?(code|proposal|diff|panel)\b/,
-    /\b(write|build|create|make|generate|code) (the |that |it |up )?(code|proposal|module|feature|fix|upgrade|cache|function|component)\b/,
+    /\b(write|build|create|make|generate|code) (the |that |this |a |it |up )?(\w+ ){0,3}(code|proposal|module|feature|fix|upgrade|cache|function|component|panel)\b/,
     /\blet'?s (do it|build it|write it|code it|get into it|make it happen)\b/,
     /\b(go ahead|yes) (and )?(build|write|create|make|code|do) it\b/,
   ].some((p) => p.test(u));
