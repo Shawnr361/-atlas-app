@@ -17,7 +17,7 @@ export async function applyApprovedChanges(autoApproveProposed = false) {
 
   if (!queuedProposal) {
     console.warn('No pending proposal to apply.');
-    return { success: false, message: 'I do not have a code deployment tool or git integration connected right now to access past updates or touch previous commits, so I cannot roll back changes by myself. You can manually revert the file in your repository if needed.' };
+    return { success: false, message: 'No pending code proposal found to apply.' };
   }
 
   try {
