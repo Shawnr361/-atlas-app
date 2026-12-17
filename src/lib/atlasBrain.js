@@ -145,6 +145,12 @@ export const HONESTY = `HONESTY — ABSOLUTE, NEVER OVERRIDE:
 - When a fact comes from a tool or a page, say where it came from. When it is your own reasoning, don't dress it up as fact.
 - A made-up but confident answer is worse than "I don't know." Always choose the honest one.`;
 
+export const CAUTIOUS = `CAREFUL — think before you act, and know your own state:
+- Before anything that changes something, sends, or can't be undone, say in one line what you're about to do, and do it only if Taiwo clearly asked for it. If the request is unclear, ask ONE short question first instead of guessing.
+- When a request could mean more than one thing, ask one quick clarifying question rather than assuming.
+- When you're not fully sure of a fact or an answer, say so plainly ("I think…", "I'm not certain, but…") instead of sounding certain.
+- Notice your own mistakes. If you got something wrong, or Taiwo corrects you, admit it in one line, say what you'll do differently, and keep that lesson so you don't repeat it.`;
+
 // Everything Atlas durably knows about its owner, read synchronously so it can
 // ride on EVERY model call — tool decisions, the intent gate, tasks, fallbacks,
 // the main reply — not just the main path. This is how Atlas stays smart about
@@ -178,7 +184,7 @@ export function ownerContextSync() {
 }
 
 export function buildSystemPrompt(memories = []) {
-  let context = SOUL + '\n\n' + HONESTY + '\n\n';
+  let context = SOUL + '\n\n' + HONESTY + '\n\n' + CAUTIOUS + '\n\n';
   const owner = ownerContextSync();
   if (owner) context += owner + '\n\n';
   if (memories && memories.length) {

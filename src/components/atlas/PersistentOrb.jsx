@@ -65,6 +65,7 @@ import {
   detectUserCorrection,
   detectPipelineMistake,
   learnFromMistake,
+  saveCorrectionLesson,
   learnFromSuccess,
   analyzeFailureAndSuggestRetry,
   getApplicableLessons,
@@ -1744,10 +1745,11 @@ export default function PersistentOrb() {
     // learn from the previous mistake immediately ===
     const correction = detectUserCorrection(text);
     if (correction && lastInputRef.current) {
-      learnFromMistake(
-        { type: 'user_correction', input: lastInputRef.current, response: response || '', errors: [] },
-        correction
-      ).catch(() => {});
+      // Save it straight away — no model call, so it always sticks and costs
+      // nothing. This is how she actually learns from Taiwo's corrections; it
+      // rides every later reply via ownerContextSync's "RULES FROM TAIWO'S
+      // CORRECTIONS".
+      saveCorrectionLesson(lastInputRef.current, text, response || '');
     }
 
     recordQuery(text);

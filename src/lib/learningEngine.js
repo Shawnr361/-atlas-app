@@ -156,6 +156,47 @@ Extract a lesson in this format:
 }
 
 /**
+ * Save a correction straight to memory — NO model call.
+ *
+ * When Taiwo corrects ATLAS, the correction itself is the lesson. The old
+ * path ran this through learnFromMistake (an extra LLM call that often failed
+ * silently and burned usage), so corrections rarely stuck — which is why she
+ * "wasn't evolving." Writing it directly means it always lands, costs nothing,
+ * and rides every later call through ownerContextSync's "RULES FROM TAIWO'S
+ * CORRECTIONS".
+ */
+export function saveCorrectionLesson(prevInput, correctionWords, prevResponse = '') {
+  if (!prevInput || !correctionWords) return null;
+
+  const lesson = {
+    id: 'corr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+    trigger: String(prevInput).slice(0, 80),
+    lesson: `Taiwo corrected your last answer. He said: "${String(correctionWords).slice(0, 180)}". Don't repeat that approach — do what he's asking now.`,
+    category: 'correction',
+    source_input: String(prevInput).slice(0, 150),
+    source_response: String(prevResponse).slice(0, 150),
+    created_at: new Date().toISOString(),
+  };
+
+  lessons.unshift(lesson);
+  if (lessons.length > MAX_LESSONS) lessons = lessons.slice(0, MAX_LESSONS);
+  saveLessons();
+
+  // Durable cross-session copy — non-blocking, never interrupts.
+  try {
+    base44.entities.MemoryLog.create({
+      title: `Correction: ${lesson.trigger.slice(0, 50)}`,
+      description: lesson.lesson,
+      domain: 'Mixed',
+      event_type: 'Learning',
+      impact_score: 80,
+    }).catch(() => {});
+  } catch {}
+
+  return lesson;
+}
+
+/**
  * Get applicable lessons for a given input — checks if any learned
  * lessons match the current input pattern.
  * Returns a context string to inject into prompts, or ''.
