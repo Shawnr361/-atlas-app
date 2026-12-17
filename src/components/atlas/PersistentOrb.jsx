@@ -2656,21 +2656,11 @@ export default function PersistentOrb() {
               </div>
             </div>
 
-            {/* Thought stream — Atlas's own steps as it works, so you watch it think */}
-            {(thinkingSteps.length > 0 || atlasThought) && (
+            {/* Atlas's own inner thought while it works. The step-by-step
+                "Cognitive Process" list lives only in the ThinkingScreen panel
+                above — kept out of here so it isn't shown twice. */}
+            {atlasThought && (
               <div className="absolute left-1/2 -translate-x-1/2 top-[62%] w-[min(300px,80vw)] flex flex-col items-center gap-0.5 pointer-events-none">
-                {thinkingSteps.slice(-4).map((step, i, arr) => (
-                  <motion.span
-                    key={`${step}-${thinkingSteps.length - arr.length + i}`}
-                    initial={{ opacity: 0, y: 4 }}
-                    animate={{ opacity: 0.35 + (i / Math.max(arr.length - 1, 1)) * 0.6 }}
-                    transition={{ duration: 0.25 }}
-                    className="text-[11px] font-mono text-cyan-200 text-center leading-snug truncate max-w-full"
-                    style={{ textShadow: '0 0 6px rgba(0,0,0,0.95)' }}
-                  >
-                    {step}
-                  </motion.span>
-                ))}
                 {atlasThought && (
                   <motion.span
                     initial={{ opacity: 0 }}
