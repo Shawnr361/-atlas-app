@@ -117,6 +117,16 @@ export function detectDeviceControl(text) {
     };
   }
 
+  // === DEVICE BATTERY — check battery status/level ===
+  if (/\b(battery|battery level|battery percentage|how much battery|power level|power status)\b/.test(q)) {
+    return {
+      url: null, action: 'request_battery',
+      label: 'Battery Status',
+      description: 'ATLAS wants to check your device battery level and power status.',
+      message: "I want to check your battery level — approve and I'll read your device power status.",
+    };
+  }
+
   // === COMPUTER CONTROL — browser-level actions ATLAS can perform
   // after user approval: fullscreen, close tab, go back/forward, new tab,
   // print, scroll. These work on desktop and mobile browsers. ===
