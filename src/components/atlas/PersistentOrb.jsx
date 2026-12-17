@@ -29,6 +29,7 @@ import { inferMood } from '@/lib/orbShapeContext';
 import VitalSigns from '@/components/atlas/VitalSigns';
 import ThinkingScreen from '@/components/atlas/ThinkingScreen';
 import ContentScreen from '@/components/atlas/ContentScreen';
+import SessionChatBox from '@/components/atlas/SessionChatBox';
 import { detectTaskType, executeTask } from '@/lib/taskExecutor';
 import { detectSandboxIntent } from '@/lib/sandboxIntent';
 import { runInSandbox, describeRun } from '@/lib/codeSandbox';
@@ -1154,6 +1155,50 @@ export default function PersistentOrb() {
       return;
     }
 
+    // === "SHOW ME" AFTER AN EVOLUTION-CENTER CLAIM — if ATLAS's own last
+    // reply said something is in the Evolution Center and Tee now says "show
+    // me" / "pull it up" / "open it", she opens the Evolution Center straight
+    // away when something real is actually there — and says so plainly when
+    // it isn't, instead of pretending. No more claiming work that isn't real.
+    {
+      const q = text.toLowerCase().trim();
+      const isShowMe = /\b(show me|show it|pull it up|pull up|open it|open up|pop it up|pop it|bring it up|let me see|take me there|go there)\b/.test(q)
+        || q === 'show' || q === 'open';
+      if (isShowMe) {
+        const hist = getHistoryMessages(3);
+        const lastAtlas = [...hist].reverse().find((m) => m.role === 'assistant');
+        const claimedEvo = !!lastAtlas && /evolution\s*cent(er|re)/i.test(lastAtlas.content || '');
+        if (claimedEvo) {
+          setUserMessage('');
+          setThinkingSteps(['Checking the Evolution Center...']);
+          let count = 0;
+          try {
+            const pending = await base44.entities.EvolutionProposal.filter(
+              { status: 'Proposed' },
+              '-created_date',
+              50
+            );
+            count = Array.isArray(pending) ? pending.length : 0;
+          } catch {}
+          setThinkingSteps([]);
+          setVizType('expressive');
+          if (count > 0) {
+            navigate('/evolution');
+            const msg = `Opening the Evolution Center now — ${count === 1 ? "there's 1 proposal" : `there are ${count} proposals`} in there to review.`;
+            setResponse(msg);
+            speak(msg);
+          } else {
+            const msg = "I said that was in the Evolution Center, but there's nothing real there yet — I hadn't actually built it, and I won't pretend I had. Tell me to build it and I'll generate the real code now.";
+            setResponse(msg);
+            speak(msg);
+          }
+          setTextInput('');
+          setOrbState('idle');
+          return;
+        }
+      }
+    }
+
     // === TIME / DATE — answered straight away from a checked clock, with the
     // weather render, and no web search or sources.
     try {
@@ -2139,6 +2184,10 @@ export default function PersistentOrb() {
         ? "I can't do that one yet, so I'm building the fix now. The proposal panel opens right here once it's ready."
         : "Give me a moment — I'm pulling the real code together now. The proposal panel opens right here once it's ready.");
       const limitationCtx = limitation?.limitation || '';
+      // Watchdog: if the code build never comes back, she must not hang on
+      // "waiting for reply" forever — she stops and says so honestly.
+      let editSettled = false;
+      const settleEdit = () => { editSettled = true; };
       const histForEdit = getHistoryMessages(4).map((m) => `${m.role}: ${m.content}`).join('\n');
       const editRequest = limitation?.shouldSelfEdit
         ? `Fix limitation: ${limitationCtx}. Original user request: ${text}`
@@ -2152,6 +2201,7 @@ export default function PersistentOrb() {
         .then(async (selectRes) => {
           const selectData = selectRes.data;
           if (!selectData?.success) {
+            settleEdit();
             setThinkingSteps([]);
             setOrbState('idle');
             setResponse("I couldn't work out which file to change for that, and I won't pretend a panel is open when it isn't. Tell me the part you want changed and I'll build it.");
@@ -2179,6 +2229,7 @@ export default function PersistentOrb() {
 
           const diffData = diffRes.data;
           if (diffData?.success) {
+            settleEdit();
             setThinkingSteps([]);
             setDeliveredContent({
               type: 'text',
@@ -2216,16 +2267,28 @@ export default function PersistentOrb() {
             setOrbState('idle');
             setResponse(`The code proposal for ${targetFile} is open in the panel now — review it and tell me to deploy.`);
           } else {
+            settleEdit();
             setThinkingSteps([]);
             setOrbState('idle');
             setResponse(`I couldn't put the code together this time, so there's nothing in the panel — I won't pretend there is. ${diffData?.error || "Say it again and I'll retry."}`.trim());
           }
         })
         .catch(() => {
+          settleEdit();
           setThinkingSteps([]);
           setOrbState('idle');
           setResponse("I couldn't build that just now, and there's no panel open. Say it again and I'll try fresh.");
         });
+
+      // If neither branch above has resolved in 45s, the build has stalled.
+      // Rather than sit on "waiting for reply" forever, she stops and says so.
+      setTimeout(() => {
+        if (editSettled) return;
+        editSettled = true;
+        setThinkingSteps([]);
+        setOrbState('idle');
+        setResponse("That build is taking too long, so I'm stopping rather than leave you hanging — nothing's in the panel. Say it again and I'll try fresh.");
+      }, 45000);
     }
 
     // === MODULE PROPOSAL CHECK — if there are pending auto-proposed modules
@@ -2631,6 +2694,9 @@ export default function PersistentOrb() {
 
       {/* Invisible Screen 2: Content Delivery — shows images, code, text to copy */}
       <ContentScreen content={deliveredContent} onClose={() => setDeliveredContent(null)} />
+
+      {/* Collapsible session-chat box — tap to see this session's messages */}
+      <SessionChatBox />
 
       {/* Camera overlay — live feed + AI object identification */}
       <AnimatePresence>
