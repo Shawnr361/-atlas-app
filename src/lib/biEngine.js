@@ -48,7 +48,7 @@ export function detectBusinessIntent(text) {
 export async function handleBusinessQuery(text) {
   recordQuery(text);
 
-  // Load all relevant data in parallel
+  // Load all relevant data in parallel directly from live entities
   const [profileList, businessData, marketIntel] = await Promise.all([
     base44.entities.BusinessProfile.list().catch(() => []),
     base44.entities.BusinessData.list('-period', 50).catch(() => []),
