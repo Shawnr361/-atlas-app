@@ -20,7 +20,14 @@ export function detectCodeLimitation(userInput, atlasResponse) {
     /that (feature|capability|function) (isn'?t|is not) (available|supported|implemented)/,
     /i can'?t process that right now — but i'?m working on improving my prompt/,
     /omo, i cannot do that one at all right now/i,
-    /i cannot touch your source code without you deploying/i
+    /i cannot touch your source code without you deploying/i,
+    // FOLLOW-THROUGH PROMISES about her OWN system — "let me check the logging
+    // hook and fix why it's not updating", "I'll look into that counter now".
+    // These used to end the turn with nothing run. Routing them here makes the
+    // app actually produce a real fix proposal instead of an empty promise.
+    // Scoped to a promise verb + a self-system noun so "let me check the weather"
+    // or "let me look that up for you" never trigger a build.
+    /\b(let me|lemme|i'?ll|i will|i'?m going to|i'?m gonna|give me a (moment|sec|second))\b[^.!?]*\b(check|look into|dig into|investigate|fix|figure out|debug|trace|audit|sort out|get to the bottom of)\b[^.!?]*\b(hook|counter|stat|stats|bug|my code|the code|logging|log|function|skill|why it'?s|why it is|why that'?s|not updating|not working|glitch|my (system|render|memory|engine|pipeline|wiring)|feature|module|engine|pipeline|wiring)\b/,
   ];
 
   for (const pattern of limitationPatterns) {

@@ -76,9 +76,12 @@ export async function computeFeelingState() {
   const errorCount = errors.length;
   const frustration = Math.min(1, errorCount / 5);
 
-  // Confidence: from skill success rates
-  const avgSkillSuccess = skills.length > 0
-    ? skills.reduce((sum, s) => sum + (s.success_rate || 0), 0) / skills.length / 100
+  // Confidence: from skill success rates. Only skills she has ACTUALLY used
+  // have a meaningful rate — averaging in dozens of never-used seeded skills
+  // (success_rate 0) made this read a false 0% even while skills were working.
+  const usedSkills = skills.filter((s) => (s.usage_count || 0) > 0);
+  const avgSkillSuccess = usedSkills.length > 0
+    ? usedSkills.reduce((sum, s) => sum + (s.success_rate || 0), 0) / usedSkills.length / 100
     : 0.5;
   const confidence = avgSkillSuccess;
 
@@ -141,7 +144,7 @@ export async function computeFeelingState() {
   const evidence = [];
   if (errorCount > 0) evidence.push(`${errorCount} recent error${errorCount !== 1 ? 's' : ''} logged`);
   if (totalLessons > 0) evidence.push(`${totalLessons} lesson${totalLessons !== 1 ? 's' : ''} learned`);
-  if (skills.length > 0) evidence.push(`skill success rate at ${Math.round(avgSkillSuccess * 100)}%`);
+  if (usedSkills.length > 0) evidence.push(`skill success rate at ${Math.round(avgSkillSuccess * 100)}% across the ${usedSkills.length} skill${usedSkills.length !== 1 ? 's' : ''} I've actually used`);
   if (activeGoals > 0) evidence.push(`${activeGoals} active goal${activeGoals !== 1 ? 's' : ''} in progress`);
   if (memories.length > 0) evidence.push(`${memories.length} recent memor${memories.length !== 1 ? 'ies' : 'y'} stored`);
   if (avgLatency !== null) evidence.push(`average response time of ${Math.round(avgLatency)}ms`);

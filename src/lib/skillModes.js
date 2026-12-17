@@ -51,7 +51,19 @@ export function skillGuidance(query = '') {
     // Count use on the Skills page, at most once a minute per skill.
     if (Date.now() - (lastCount[s.id] || 0) < 60000) return;
     lastCount[s.id] = Date.now();
-    base44.entities.Skill.get(s.id).then((rec) => rec && base44.entities.Skill.update(s.id, { usage_count: (rec.usage_count || 0) + 1, last_used: new Date().toISOString() })).catch(() => {});
+    base44.entities.Skill.get(s.id).then((rec) => {
+      if (!rec) return;
+      const newCount = (rec.usage_count || 0) + 1;
+      // A use that completes without error counts as a success — otherwise the
+      // success rate sat at 0 forever while the skill was clearly working.
+      // Running average on a 0–100 scale; a recorded failure elsewhere pulls it down.
+      const newRate = ((rec.success_rate || 0) * (rec.usage_count || 0) + 100) / newCount;
+      return base44.entities.Skill.update(s.id, {
+        usage_count: newCount,
+        success_rate: Math.round(newRate),
+        last_used: new Date().toISOString(),
+      });
+    }).catch(() => {});
   });
   return hits.map((s) => s.guide).join('\n\n');
 }
