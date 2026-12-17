@@ -7,6 +7,7 @@ export default function CodeApprovalBox({ proposal, onApprove, onDeny, applying 
   const [activeTab, setActiveTab] = useState('diff');
 
   if (!proposal) return null;
+  console.log('CodeApprovalBox rendering proposal:', proposal);
 
   const beforeLines = (proposal.existing_code || '').split('\n');
   const afterLines = (proposal.proposed_code || '').split('\n');
