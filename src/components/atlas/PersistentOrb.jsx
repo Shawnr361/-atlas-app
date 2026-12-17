@@ -1044,16 +1044,45 @@ export default function PersistentOrb() {
     if (deviceAction) {
       setUserMessage('');
       setVizType('expressive');
+      setTextInput('');
+      // Battery is harmless and already readable in the browser — just read it
+      // and say it, no approval card. (This is how it used to come with the time.)
+      if (deviceAction.action === 'request_battery') {
+        let msg;
+        try {
+          const bat = navigator.getBattery ? await navigator.getBattery() : null;
+          if (bat) {
+            const pct = Math.round(bat.level * 100);
+            msg = `Your device is at ${pct}%${bat.charging ? ' and charging' : ''}.`;
+          } else {
+            msg = "This browser doesn't expose battery status, so I can't read it on this device.";
+          }
+        } catch {
+          msg = "I couldn't read your battery level on this device.";
+        }
+        setResponse(msg);
+        speak(msg);
+        setOrbState('idle');
+        return;
+      }
       if (deviceAction.url) {
         setPermissionRequest({
           url: deviceAction.url,
           label: deviceAction.label,
           description: deviceAction.description,
         });
+      } else if (deviceAction.action) {
+        // Non-URL actions (location, fullscreen, scroll, etc.) need their approval
+        // card too, or there's nothing to approve and "yes" does nothing.
+        setPermissionRequest({
+          action: deviceAction.action,
+          label: deviceAction.label,
+          description: deviceAction.description,
+          scrollDirection: deviceAction.scrollDirection,
+        });
       }
       setResponse(deviceAction.message);
       speak(deviceAction.message);
-      setTextInput('');
       setOrbState('idle');
       return;
     }

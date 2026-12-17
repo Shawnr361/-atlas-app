@@ -47,11 +47,19 @@ export function detectVizType(text, userQuery) {
   }
 
   // === Weather context → contextual weather visuals (checked BEFORE date/time
-  // so that "It's 3pm and skies are clear" gets a sun visual, not a compass) ===
-  if (/sunny|sunshine|clear sky|clear out|bright sun|hot day|looking sharp|°c|degrees/.test(q)) return pickVisual('weather-sun');
-  if (/cloudy|overcast|cloud|foggy|misty|hazy|few clouds/.test(q)) return pickVisual('weather-cloud');
-  if (/rain|drizzle|wet|shower|downpour|umbrella|rainy/.test(q)) return pickVisual('weather-rain');
+  // so "It's 3pm and skies are clear" gets a sun visual, not a compass).
+  // Pick the scene from what the reply actually says: a reported temperature or
+  // an explicit weather word. A bare temperature must NOT always mean sun —
+  // cold weather should look cold (clouds), not sunny. ===
+  const tempMatch = q.match(/(-?\d+(?:\.\d+)?)\s*°?\s*(?:c\b|celsius|degrees?)/);
+  const temp = tempMatch ? parseFloat(tempMatch[1]) : null;
+  const coldWords = /\b(cold|chilly|freezing|frosty|frost|snow|snowy|snowing|winter|harmattan|icy|cool out)\b/.test(q);
+  const hotWords = /\b(sunny|sunshine|clear sky|clear out|bright sun|hot day|heat ?wave|scorching|blazing|sweltering|boiling)\b/.test(q);
   if (/storm|thunder|lightning|tempest|hurricane|stormy|rolling through/.test(q)) return pickVisual('weather-storm');
+  if (/rain|drizzle|wet|shower|downpour|umbrella|rainy/.test(q)) return pickVisual('weather-rain');
+  if (coldWords || (temp !== null && temp <= 20)) return pickVisual('weather-cloud');
+  if (/cloudy|overcast|cloud|foggy|misty|hazy|few clouds/.test(q)) return pickVisual('weather-cloud');
+  if (hotWords || (temp !== null && temp >= 29)) return pickVisual('weather-sun');
 
   // === Date / time / factual answers ===
   const isDateTime = /\b(today is|current time|the (time|date) is|the date is|it is|it's|right now is)\b/.test(q)

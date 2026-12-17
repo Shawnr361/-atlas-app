@@ -91,6 +91,21 @@ export function usePermissionHandlers({
                 speak(failMsg);
               });
             break;
+          case 'request_battery':
+            (navigator.getBattery ? navigator.getBattery() : Promise.resolve(null))
+              .then((bat) => {
+                const msg = bat
+                  ? `Your device is at ${Math.round(bat.level * 100)}%${bat.charging ? ' and charging' : ''}.`
+                  : "This browser doesn't expose battery status, so I can't read it on this device.";
+                setResponse(msg);
+                speak(msg);
+              })
+              .catch(() => {
+                const failMsg = "I couldn't read your battery level on this device.";
+                setResponse(failMsg);
+                speak(failMsg);
+              });
+            break;
           case 'request_location':
             navigator.geolocation?.getCurrentPosition(
               (pos) => {
@@ -115,7 +130,7 @@ export function usePermissionHandlers({
       setPermissionRequest(null);
       setUserMessage('');
       setVizType('expressive');
-      if (req.action !== 'request_camera' && req.action !== 'request_location' && req.action !== 'request_mic') {
+      if (req.action !== 'request_camera' && req.action !== 'request_location' && req.action !== 'request_mic' && req.action !== 'request_battery') {
         const msg = `Done — ${req?.label || 'executed.'}`;
         setResponse(msg);
         speak(msg);
