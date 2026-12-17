@@ -1703,8 +1703,11 @@ export default function PersistentOrb() {
         if (taskResult) {
           setProgress(100);
           setUserMessage('');
-          setResponse(taskResult.response);
-          rememberTurn(text, taskResult.response);
+          // Clean markdown and citation markers so the reply box never shows
+          // raw ** or [3, 4] — same treatment every answer gets.
+          const cleanTaskResponse = cleanProse(taskResult.response || '');
+          setResponse(cleanTaskResponse);
+          rememberTurn(text, cleanTaskResponse);
           if (taskResult.content?.type === 'gallery') {
             setGalleryImages(taskResult.content.images);
           } else if (taskResult.content) {
@@ -2111,6 +2114,10 @@ export default function PersistentOrb() {
     setThinkingSteps(prev => [...prev, 'Composing response...']);
     setProgress(100);
     setUserMessage('');
+    // Final clean right before display — the fabrication re-verify above can
+    // replace the text with a raw web-grounded answer after the earlier clean,
+    // so strip markdown (**, *) and citation markers ([3], [3, 4]) once more.
+    responseText = cleanProse(responseText);
     setResponse(responseText);
     rememberTurn(text, responseText);
 

@@ -18,6 +18,10 @@ export default function ContentScreen({ content, onClose }) {
   const { pos, dragHandlers, isDragging } = useSmoothDrag({ storageKey: 'atlas_pos_content',  initialX: window.innerWidth - 400, initialY: 64 });
 
   if (!content) return null;
+  // Plain conversational/text answers belong in the reply box only — never in
+  // a second "Text Output" panel that overlaps it. Code, images, galleries,
+  // video and system cards still get their own panel.
+  if (content.type === 'text') return null;
 
   const handleCopy = () => {
     if (content.type === 'cards') return;
