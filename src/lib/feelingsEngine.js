@@ -27,6 +27,18 @@ export function detectFeelingQuery(text) {
   return classifyStateIntent(text) === 'FEELING_QUERY';
 }
 
+// Taiwo expects "how are you feeling?" (and the like) to make Atlas actually
+// check her own engines, memory, model link and recent errors — not run a web
+// search and hand back articles. This widens the trigger to cover plain status
+// and diagnostic questions about Atlas herself, so they all reach the real
+// self-check (computeFeelingsResponse) instead of the tool/research path.
+const SELF_CHECK = /\b(run (a |your )?(diagnostic|self.?check|system check|systems check)|self.?check|status check|diagnos(e|is|tic|tics)|how (are|'?re|r) (your|the) (engine|engines|system|systems|pipeline|pipelines|internals?|insides?)|check (your|the) (engine|engines|system|systems|pipeline)|everything (running |feeling )?(ok|okay|tight|loose|fine|good|alright)|(are|is) (you|everything|your systems?) (running )?(ok|okay|good|fine|tight|loose|healthy|stable|solid|alright)|how('?s| is) everything (running|going|feeling)|feeling (tight|loose))\b/i;
+
+export function wantsSelfCheck(text) {
+  const t = String(text || '');
+  return detectFeelingQuery(t) || SELF_CHECK.test(t);
+}
+
 /**
  * Compute ATLAS's real emotional state from actual system metrics.
  * Every dimension is derived from real data — no fabrication.

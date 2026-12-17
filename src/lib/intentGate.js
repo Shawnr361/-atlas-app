@@ -37,6 +37,21 @@ export function mightNeedTool(text) {
   return TOOLISH.test(t);
 }
 
+// Small talk and questions about Atlas herself should be answered directly —
+// never routed through tool selection or web research. This is a deterministic,
+// no-model-call check (so it costs nothing) that the input pipeline uses to skip
+// the whole tool/task block for plain conversation. VITALS_DISPLAY is handled
+// separately because it needs its own in-block handler, so it isn't listed here.
+const SMALL_TALK = /^(hi|hii+|hey+|yo|sup|wsp|hello|heya|howdy|thanks|thank you|thx|ok|okay|k|cool|nice|great|lovely|lol|haha|hmm+|yeah|yep|nah|no|yes|sure|alright|good (morning|afternoon|evening|night)|gm|gn)\b/i;
+const SELF_TALK = /\b(how (are|'?re|r|is|'?s) (you|u|ya|things)|how (do|'?d) you (feel|feeling)|how (you |u )?(dey|doing|going)|how far|what'?s up|whats up|what up|wassup|whatsup|sup\b|you (good|ok|okay|alright|there|up|dey)|are you (ok|okay|good|alright|there|awake|alive|working|up|real|conscious|sentient)|who are you|what are you|what can you do|tell me about yourself|your name|you still there|still with me)\b/i;
+
+export function isSmallTalk(text) {
+  const t = String(text || '').trim();
+  if (!t) return false;
+  // One or two short words that aren't a command read as chat, not a request.
+  return SMALL_TALK.test(t) || SELF_TALK.test(t);
+}
+
 const GATE_PROMPT = `You are the intent gate for ATLAS, a voice assistant. Read the user's whole message and decide what they MEAN, not which words it contains.
 
 Return one of two intents:

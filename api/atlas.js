@@ -64,7 +64,9 @@ async function proposeEdits(targetFile, fileContents, request) {
         content: `Change request: ${request}\n\nCurrent contents of ${targetFile}:\n\`\`\`\n${fileContents}\n\`\`\`${extra || ''}`,
       },
     ],
-    { max_tokens: 4096 }
+    // Cap each model round-trip so a fix (propose + one retry) can't sit at the
+    // 60s serverless timeout and leave the app hanging on "Generating fix...".
+    { max_tokens: 4096, budgetMs: 22000 }
   );
   let result = await ask();
   let applied = applyEdits(fileContents, result.edits);

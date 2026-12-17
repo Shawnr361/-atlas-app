@@ -14,7 +14,7 @@ import { detectSimIntent } from '@/lib/simEngine';
 import { analyzeForNanotech, detectAtlasSelfSubject } from '@/lib/nanotechEngine';
 import { detectSettingsCommand, detectSettingChange, detectActionCommand } from '@/lib/settingsCommands';
 import { localSimpleResponse, localAsyncSimpleResponse, localLLMResponse, needsInternetSearch, localInternetResponse } from '@/lib/localFallback';
-import { loadBrainContext, recordMemory, detectMemoryCommand, handleMemoryCommand } from '@/lib/atlasBrain';
+import { loadBrainContext, recordMemory, detectMemoryCommand, handleMemoryCommand, rememberTurn } from '@/lib/atlasBrain';
 
 import { detectBusinessIntent, handleBusinessQuery } from '@/lib/biEngine';
 import ErrorLogPanel from '@/components/atlas/ErrorLogPanel';
@@ -70,9 +70,9 @@ import {
   getApplicableLessons,
   verifyLearning,
 } from '@/lib/learningEngine';
-import { detectFeelingQuery, computeFeelingsResponse } from '@/lib/feelingsEngine';
+import { detectFeelingQuery, computeFeelingsResponse, wantsSelfCheck } from '@/lib/feelingsEngine';
 import { classifyStateIntent } from '@/lib/intentClassifier';
-import { toolsAllowedFor } from '@/lib/intentGate';
+import { toolsAllowedFor, isSmallTalk } from '@/lib/intentGate';
 import { initSensoryEngine, setAudioLevel as setSensoryAudioLevel, readSensations } from '@/lib/sensoryEngine';
 import { startResearcher } from '@/lib/researcherEngine';
 import { evaluateResponse as conscienceCheck } from '@/lib/conscienceEngine';
@@ -236,6 +236,22 @@ export default function PersistentOrb() {
       const t = setTimeout(() => setThinkingSteps([]), 400);
       return () => clearTimeout(t);
     }
+  }, [orbState]);
+
+  // Universal hang backstop: whichever path a message takes, if the orb is still
+  // "processing" after 75s something stalled (a slow backend, a model that never
+  // came back). Recover to idle with an honest line instead of leaving the
+  // "Waiting for reply" counter climbing forever.
+  useEffect(() => {
+    if (orbState !== 'processing') return;
+    const t = setTimeout(() => {
+      if (orbStateRef.current !== 'processing') return;
+      setProgress(0);
+      setThinkingSteps([]);
+      setResponse("That one took too long, so I stopped instead of leaving you hanging. Say it again and I'll try fresh — if it's a big code job, give it to me one piece at a time.");
+      setOrbState('idle');
+    }, 75000);
+    return () => clearTimeout(t);
   }, [orbState]);
 
   const speak = useCallback((text, opts = {}) => {
@@ -899,11 +915,23 @@ export default function PersistentOrb() {
     // code, scanning, bugs or settings — is answered in conversation instead.
     // If the model is unsure, slow or unreachable, the detectors run as before,
     // so a real request is never lost; the worst case is the old behaviour.
+    // ROUTING FIRST (deterministic, no model call): small talk and questions
+    // about Atlas herself are answered directly, and "how are you feeling / run a
+    // diagnostic" reaches her real self-check — none of them go through tool
+    // selection or web research. VITALS_DISPLAY is the one state-intent that must
+    // still run the block (it has its own handler there), so it's excluded.
+    const earlyStateIntent = classifyStateIntent(text);
     let toolsAllowed = true;
-    try {
-      const gate = await toolsAllowedFor(text);
-      toolsAllowed = gate.allowed;
-    } catch { /* model unavailable — let the detectors decide */ }
+    if (earlyStateIntent === 'VITALS_DISPLAY') {
+      toolsAllowed = true;
+    } else if (wantsSelfCheck(text) || isSmallTalk(text)) {
+      toolsAllowed = false;
+    } else {
+      try {
+        const gate = await toolsAllowedFor(text);
+        toolsAllowed = gate.allowed;
+      } catch { /* model unavailable — let the detectors decide */ }
+    }
 
     if (toolsAllowed) {
     // === INTENT CLASSIFICATION — ATLAS now understands the difference
@@ -1487,6 +1515,7 @@ export default function PersistentOrb() {
           setProgress(100);
           setUserMessage('');
           setResponse(toolResult.response);
+          rememberTurn(text, toolResult.response);
           if (toolResult.content) {
             setDeliveredContent(toolResult.content);
           }
@@ -1567,6 +1596,7 @@ export default function PersistentOrb() {
           setProgress(100);
           setUserMessage('');
           setResponse(taskResult.response);
+          rememberTurn(text, taskResult.response);
           if (taskResult.content?.type === 'gallery') {
             setGalleryImages(taskResult.content.images);
           } else if (taskResult.content) {
@@ -1620,6 +1650,7 @@ export default function PersistentOrb() {
             setProgress(100);
             setUserMessage('');
             setResponse(retryResult.response);
+            rememberTurn(text, retryResult.response);
             if (retryResult.content?.type === 'gallery') {
               setGalleryImages(retryResult.content.images);
             } else if (retryResult.content) {
@@ -1761,7 +1792,7 @@ export default function PersistentOrb() {
     // feels, compute real emotional state from actual system metrics.
     // No fabrication — this is genuine self-assessment based on error logs,
     // learning progress, skill success rates, goals, and performance data.
-    if (!responseText && detectFeelingQuery(text)) {
+    if (!responseText && wantsSelfCheck(text)) {
       currentStage = 'feelings';
       setThinkingSteps(prev => [...prev, 'Checking my internal state...']);
       try {
@@ -1892,9 +1923,9 @@ export default function PersistentOrb() {
       // background to generate a lesson from this failure, so next time
       // she encounters a similar query, she handles it.
       if (pipelineErrors.length > 0) {
-        responseText = "I can't process that right now — but I'm working on improving my prompt so I can handle it next time you ask. I'll get better at this.";
+        responseText = "I couldn't get that done just now — my brain call didn't come back. Say it again and I'll try fresh, or tell me a simpler version.";
       } else {
-        responseText = "I can't process that yet — but I'm learning from it. Ask me again and I should be able to handle it.";
+        responseText = "I didn't catch what you need there. Say it a different way and I'll take it on now.";
       }
       pipelineErrors.push('No response produced — using smart fallback');
     } else {
@@ -1968,6 +1999,7 @@ export default function PersistentOrb() {
     setProgress(100);
     setUserMessage('');
     setResponse(responseText);
+    rememberTurn(text, responseText);
 
     // === POST-RESPONSE PIPELINE — nanotech viz, memory, and voice run
     // concurrently (asyncio multitasking). None blocks the others:
@@ -2450,7 +2482,11 @@ export default function PersistentOrb() {
         return;
       }
       holdScreenAwake(true);
-      handleInput(textInput);
+      // Clear the box the moment it's sent — the message already shows as sent
+      // above, so leaving the text sitting in the input reads as "not sent yet".
+      const toSend = textInput;
+      setTextInput('');
+      handleInput(toSend);
     }
   };
 

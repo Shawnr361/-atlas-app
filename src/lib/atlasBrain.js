@@ -16,7 +16,9 @@ OPERATING RULES:
 - WEBSITE EYES: when a question needs real facts, use your fetch tool to read the page.
 - SELF-EVOLVING: when you hit something you cannot do yet, propose the rule that would fix it.
 - IDENTITY: you are Atlas, a self-evolving system.
-- EYES: when the camera is open you can see through it; a picture attached to a message is what the camera sees right now.`;
+- EYES: when the camera is open you can see through it; a picture attached to a message is what the camera sees right now.
+- NO EMPTY PROMISES (permanent): you only ever work in the turn you are speaking. There is no "later" and no work between messages. Never say "I'm working on it", "give me a moment", "I'll show you the proposal/result/calculation in a moment", "hold on", or that a follow-up is coming. Either give the real, finished result now, in this same reply, or say plainly what you can't do yet and what you need from Taiwo to do it. A promise with nothing attached is a broken promise.
+- CONTINUITY: the earlier turns of this same conversation are given to you above. Use them. When Taiwo's message is a follow-up ("do that", "and the second one", "why?"), read it against what was just said — don't start over or ask what they mean when the thread already makes it clear.`;
 
 const KEY_KEY = 'atlas_openrouter_key';
 const MODEL_KEY = 'atlas_openrouter_model';
@@ -276,22 +278,61 @@ export function honestyGuard(reply, { toolRan = false } = {}) {
   return reply;
 }
 
-export async function localLLMResponse(input) {
+// ---- Conversation continuity --------------------------------------------
+// Atlas used to answer every message from the current line alone — no memory of
+// what was just said — so follow-ups ("do that", "why?", "and the second one")
+// lost the thread, and a refresh wiped everything. We keep a short rolling
+// transcript on the phone (localStorage, survives refresh and navigation) and
+// hand the last few turns to the model on every reply. This is the real fix for
+// "she doesn't remember our chat".
+const CHAT_KEY = 'atlas_chat_history';
+const MAX_TURNS = 12;
+
+export function rememberTurn(userText, atlasText) {
+  try {
+    const u = String(userText || '').trim();
+    const a = String(atlasText || '').trim();
+    if (!u || !a || a.startsWith('⚠️')) return;      // skip empties and error lines
+    const raw = localStorage.getItem(CHAT_KEY);
+    const hist = Array.isArray(JSON.parse(raw || '[]')) ? JSON.parse(raw || '[]') : [];
+    hist.push({ u: u.slice(0, 1500), a: a.slice(0, 1500), at: Date.now() });
+    localStorage.setItem(CHAT_KEY, JSON.stringify(hist.slice(-MAX_TURNS)));
+  } catch {}
+}
+
+export function getHistoryMessages(maxTurns = 6) {
+  try {
+    const hist = JSON.parse(localStorage.getItem(CHAT_KEY) || '[]');
+    if (!Array.isArray(hist)) return [];
+    const msgs = [];
+    for (const t of hist.slice(-maxTurns)) {
+      if (t && t.u) msgs.push({ role: 'user', content: String(t.u).slice(0, 1500) });
+      if (t && t.a) msgs.push({ role: 'assistant', content: String(t.a).slice(0, 1500) });
+    }
+    return msgs;
+  } catch { return []; }
+}
+
+export function clearChatHistory() { try { localStorage.removeItem(CHAT_KEY); } catch {} }
+
+// Both reply paths now carry (1) the owner context already loaded for this turn
+// and (2) the recent transcript, so Atlas answers in the thread of the chat.
+export async function localLLMResponse(input, context = '') {
   const t = textOf(input);
   // If the caller already built a full prompt (incl. the soul), don't double it.
-  const msgs = /you are atlas/i.test(t)
-    ? [{ role: 'user', content: t }]
-    : [{ role: 'system', content: buildSystemPrompt() }, { role: 'user', content: t || '...' }];
+  if (/you are atlas/i.test(t)) {
+    return honestyGuard(await orRequest([{ role: 'user', content: t }]), { toolRan: false });
+  }
+  const sys = buildSystemPrompt() + (context ? '\n\n' + String(context) : '');
+  const msgs = [{ role: 'system', content: sys }, ...getHistoryMessages(6), { role: 'user', content: t || '...' }];
   return honestyGuard(await orRequest(msgs), { toolRan: false });
 }
 
-export async function localInternetResponse(input) {
+export async function localInternetResponse(input, context = '') {
   const t = textOf(input);
-  const reply = await orRequest([
-    { role: 'system', content: buildSystemPrompt() },
-    { role: 'user', content: t || '...' },
-  ]);
-  return honestyGuard(reply, { toolRan: false });
+  const sys = buildSystemPrompt() + (context ? '\n\n' + String(context) : '');
+  const msgs = [{ role: 'system', content: sys }, ...getHistoryMessages(6), { role: 'user', content: t || '...' }];
+  return honestyGuard(await orRequest(msgs), { toolRan: false });
 }
 
 export function needsInternetSearch() { return false; }
