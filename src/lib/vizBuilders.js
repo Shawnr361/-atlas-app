@@ -855,6 +855,45 @@ function buildWeatherStorm() {
   return group;
 }
 
+function buildWeatherMoon() {
+  const group = new THREE.Group();
+  const MOON = 0xcbd5e1; // pale silver
+
+  // Moon core — gentle pale glow, reuses the sun-core pulse animation.
+  const core = glowSphere(0.16, MOON, 0.9);
+  core.userData = { type: 'weather-sun-core', delay: 0 };
+  core.scale.setScalar(0.001);
+  group.add(core);
+
+  // A crescent shadow — a slightly offset dark sphere in front of the moon.
+  const shadow = glowSphere(0.14, 0x0b1220, 0.9);
+  shadow.position.set(0.09, 0.04, 0.02);
+  shadow.userData = { type: 'weather-sun-core', delay: 0.05 };
+  shadow.scale.setScalar(0.001);
+  group.add(shadow);
+
+  // Soft halo ring.
+  const ring = glowRing(0.22, 0.235, MOON, 0.18);
+  ring.userData = { type: 'pulse-ring', pulseOffset: 0.3 };
+  group.add(ring);
+
+  // Scattered stars — reuse the cloud-part drift so they shimmer gently.
+  const stars = [
+    [-0.32, 0.26], [0.3, 0.3], [-0.26, -0.24], [0.34, -0.14],
+    [-0.4, 0.02], [0.14, 0.38], [-0.12, -0.36], [0.4, 0.18],
+  ];
+  stars.forEach((s, i) => {
+    const star = glowSphere(0.012 + (i % 3) * 0.004, 0xffffff, 0.95);
+    const pos = [s[0], s[1], (i % 2 ? 0.05 : -0.05)];
+    star.position.set(...pos);
+    star.userData = { type: 'weather-cloud-part', delay: i * 0.06, basePos: new THREE.Vector3(...pos), cloudOffset: i };
+    star.scale.setScalar(0.001);
+    group.add(star);
+  });
+
+  return group;
+}
+
 function createLightningBolt(index) {
   const points = [];
   let x = (index - 1) * 0.15;
@@ -936,6 +975,7 @@ export const BUILDERS = {
   ambient: buildAmbient,
   'floating-text': buildFloatingText,
   'weather-sun': buildWeatherSun,
+  'weather-moon': buildWeatherMoon,
   'weather-cloud': buildWeatherCloud,
   'weather-rain': buildWeatherRain,
   'weather-storm': buildWeatherStorm,
@@ -948,6 +988,7 @@ export const VIZ_PARTICLE_COLORS = {
   helix: GREEN,
   neural: PURPLE,
   'weather-sun': GOLD,
+  'weather-moon': 0xcbd5e1,
   'weather-cloud': GREY,
   'weather-rain': CYAN,
   'weather-storm': YELLOW,
@@ -987,6 +1028,7 @@ export function getVizGroupTransform(vizType, t, mouse) {
     case 'ambient': return { rotY: t * 0.08 + mouse.x * 0.2, rotX: mouse.y * 0.15, posY: Math.sin(t * 0.5) * 0.04 };
     case 'floating-text': return { rotY: Math.sin(t * 0.2) * 0.15 + mouse.x * 0.2, rotX: Math.sin(t * 0.15) * 0.08, posY: Math.sin(t * 0.5) * 0.05 };
     case 'weather-sun': return { rotY: t * 0.15, rotX: 0, posY: Math.sin(t * 0.5) * 0.04 };
+    case 'weather-moon': return { rotY: t * 0.06, rotX: 0, posY: Math.sin(t * 0.35) * 0.04 };
     case 'weather-cloud': return { rotY: mouse.x * 0.2, rotX: 0, posY: Math.sin(t * 0.4) * 0.06 };
     case 'weather-rain': return { rotY: mouse.x * 0.15, rotX: 0, posY: 0 };
     case 'weather-storm': return { rotY: mouse.x * 0.15, rotX: 0, posY: 0 };

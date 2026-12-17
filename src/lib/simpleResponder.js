@@ -6,7 +6,7 @@
  *
  * All responses are warm, casual, and varied — never templated.
  */
-import { getWeatherContext } from '@/lib/weatherService';
+import { getWeatherContext, nightAwareViz } from '@/lib/weatherService';
 import { getVariedOpening, getCulturalTouch, recordQuery } from '@/lib/conversationMemory';
 import { detectFeelingQuery } from '@/lib/feelingsEngine';
 
@@ -106,7 +106,9 @@ export async function asyncSimpleResponse(query) {
 
   const hour = now.getHours();
   const fallbackViz = hour >= 6 && hour < 18 ? 'weather-sun' : 'weather-cloud';
-  return { text, vizType: weather?.vizType || fallbackViz };
+  // Follow the time of day: clear skies at night show a moon, not a sun.
+  const baseViz = weather?.vizType || fallbackViz;
+  return { text, vizType: nightAwareViz(baseViz, hour) };
 }
 
 async function checkedNow() {

@@ -86,3 +86,38 @@ export function sanitizeResponse(text) {
   // Can't extract a clean suffix — signal garbled
   return null;
 }
+
+/**
+ * Clean conversational prose for display and speech — strips markdown that the
+ * app shows as raw characters (ATLAS has no markdown renderer) and web-search
+ * citation markers like [3] or [2, 6]. NEVER call this on code; it is for
+ * spoken/displayed answers only.
+ */
+export function cleanProse(text) {
+  if (!text || typeof text !== 'string') return text;
+  let out = text;
+
+  // Remove citation markers: [3], [2, 6], [12] — a bracket holding only digits
+  // (and commas/spaces). Leaves real brackets like [object] alone.
+  out = out.replace(/\s?\[\s*\d+(?:\s*,\s*\d+)*\s*\]/g, '');
+
+  // Bold / italic emphasis — unwrap the text, drop the markers.
+  out = out.replace(/\*\*([^*]+)\*\*/g, '$1');
+  out = out.replace(/__([^_]+)__/g, '$1');
+  out = out.replace(/\*([^*\n]+)\*/g, '$1');
+
+  // Leading list bullets (*, -, •) at the start of a line — drop the marker,
+  // keep the item text.
+  out = out.replace(/^[ \t]*[*\-•]\s+/gm, '');
+
+  // Markdown headings (###) at line start.
+  out = out.replace(/^[ \t]*#{1,6}\s+/gm, '');
+
+  // Any stray leftover emphasis characters clinging to word edges.
+  out = out.replace(/(^|\s)[*_]+(\w)/g, '$1$2').replace(/(\w)[*_]+(\s|$)/g, '$1$2');
+
+  // Tidy whitespace.
+  out = out.replace(/[ \t]{2,}/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+
+  return out;
+}

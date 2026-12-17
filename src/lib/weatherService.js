@@ -20,6 +20,16 @@ export async function getWeatherContext() {
   }
 }
 
+/**
+ * Make a weather scene follow the time of day: a clear-sky "sun" render at
+ * night becomes a moon-and-stars scene instead. hour is 0–23 local.
+ */
+export function nightAwareViz(vizType, hour) {
+  const isNight = hour < 6 || hour >= 18;
+  if (isNight && vizType === 'weather-sun') return 'weather-moon';
+  return vizType;
+}
+
 function interpretWeather(code) {
   if (code === 0) return { condition: 'clear', comment: "Skies are clear out there — looking sharp.", vizType: 'weather-sun' };
   if (code >= 1 && code <= 3) return { condition: 'partly cloudy', comment: 'A few clouds drifting by, nothing dramatic.', vizType: 'weather-cloud' };

@@ -47,7 +47,8 @@ import FilePreview from '@/components/atlas/FilePreview';
 import AttachmentPreview from '@/components/atlas/AttachmentPreview';
 import { processFile } from '@/lib/fileProcessor';
 import { detectGalleryCommand, galleryCommandResponse } from '@/lib/galleryCommands';
-import { sanitizeResponse } from '@/lib/responseSanitizer';
+import { sanitizeResponse, cleanProse } from '@/lib/responseSanitizer';
+import { getWeatherContext, nightAwareViz } from '@/lib/weatherService';
 import { detectBrowserIntent } from '@/lib/browserIntent';
 import { detectNetAccessIntent } from '@/lib/netAccessIntent';
 import { detectDeviceControl } from '@/lib/deviceControl';
@@ -1168,6 +1169,38 @@ export default function PersistentOrb() {
       }
     } catch {}
 
+    // === WEATHER — answered straight from the live Open-Meteo source for where
+    // Tee is (Kaduna), with a render that matches the weather AND the time of
+    // day. No web search, no news articles, no markdown or citations.
+    {
+      const wq = text.toLowerCase();
+      const isWeather = /\b(weather|forecast|temperature)\b/.test(wq)
+        || /\bhow'?s the weather\b/.test(wq)
+        || /\bis it (raining|sunny|hot|cold|cloudy|windy|humid)\b/.test(wq)
+        || /\bhow (hot|cold|warm) is it\b/.test(wq);
+      // Let questions about another city fall through to search.
+      const namesOtherPlace = /\bin\s+(?!kaduna|my area|here|town\b)[a-z]{3,}/i.test(text);
+      if (isWeather && !namesOtherPlace) {
+        setUserMessage('');
+        const w = await getWeatherContext().catch(() => null);
+        const hour = new Date().getHours();
+        let msg, viz;
+        if (w) {
+          msg = `${w.comment} It's ${w.temp}°C in ${w.place || 'your area'} right now.`;
+          viz = nightAwareViz(w.vizType, hour);
+        } else {
+          msg = "I couldn't pull the live weather just now — give me a moment and ask again.";
+          viz = hour < 6 || hour >= 18 ? 'weather-moon' : 'weather-cloud';
+        }
+        setVizType(viz);
+        setResponse(msg);
+        speak(msg);
+        setTextInput('');
+        setOrbState('idle');
+        return;
+      }
+    }
+
     // === NETWORK ACCESS — "connect to [service]", "authenticate with [API]",
     // "log into [app]", "link my [service] account". ATLAS prompts for
     // permission, then opens her in-built browser to complete the handshake.
@@ -1969,6 +2002,10 @@ export default function PersistentOrb() {
         pipelineErrors.push('Response was partially garbled — extracted clean portion');
         responseText = sanitized;
       }
+      // Strip markdown (**, *, ###) and web-search citation markers ([3], [2, 6])
+      // so the user never reads or hears raw characters. Conversational text
+      // only — code is delivered through its own panel, never here.
+      responseText = cleanProse(responseText);
     }
 
     // === POST-RESPONSE FABRICATION CHECK — if the response was NOT from
