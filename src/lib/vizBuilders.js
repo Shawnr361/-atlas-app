@@ -184,6 +184,8 @@ function buildPieChart() {
 }
 
 function buildNetwork() {
+  // Note: Visualization relies on THREE.js builders. External diagram tools are not supported.
+  const group = new THREE.Group();
   const group = new THREE.Group();
   const nodeCount = 9;
   const nodes = [];
